@@ -14,6 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var laserButtonHotKey: UInt32?
     private var laserButtonMonitors: [Any] = []
     private var modifierButtonDown = false
+    private var binding = LaserButton.norwiiPointer
+    private let screenLock = ScreenLockWatcher()
+    private var gate = ButtonGate()
+    private var clickMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -46,6 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         controller.quietArea = { [weak self] in self?.settingsWindow.visibleFrame }
+
+        screenLock.onChange = { [weak self] away in self?.screenLockChanged(away: away) }
+        screenLock.start()
+        watchClicksOnOverlay()
 
         installMainMenu()
         bindLaserButton()
@@ -111,12 +119,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         laserButtonHotKey = nil
         laserButtonMonitors.forEach(NSEvent.removeMonitor)
         laserButtonMonitors.removeAll()
+        resetButtonState()
+    }
+
+    /// Hides the laser, gives the mouse back and forgets any half-seen press.
+    private func resetButtonState() {
         modifierButtonDown = false
         pendingPress?.cancel()
         pendingPress = nil
         annotating = false
         skipRelease = false
         controller.resetLaserButton()
+    }
+
+    // MARK: Screen locked, asleep, just back
+
+    private func screenLockChanged(away: Bool) {
+        resetButtonState()
+        if !away { gate.cameBack(at: CACurrentMediaTime()) }
+    }
+
+    /// Whether a press of the laser button counts now (see `ButtonGate`).
+    private var pressCounts: Bool {
+        let counts = gate.pressCounts(at: CACurrentMediaTime(), locked: ScreenLockWatcher.isLocked)
+        if !counts { DebugLog.write("button: press ignored (screen locked or just back)") }
+        return counts
+    }
+
+    private func buttonPressed() {
+        if pressCounts { controller.laserButtonPressed() }
+    }
+
+    // MARK: A click gives the mouse back
+
+    /// Safety net: if the laser is ever left on with the key up (a lost half
+    /// of ⌃L … ⌃A), the overlay holds the mouse and nothing can be clicked.
+    /// A click on the overlay with the Mac's own mouse or trackpad hides the
+    /// laser and lets go, so the next click works. The remote's own click
+    /// (Annotate) is left to the button logic.
+    private func watchClicksOnOverlay() {
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            MainActor.assumeIsolated { self?.clickedOnOverlay(e) }
+            return e
+        }
+    }
+
+    private func clickedOnOverlay(_ e: NSEvent) {
+        guard controller.absorbsMouse, e.window is OverlayWindow else { return }
+        if case let .modifier(_, device?) = binding, let from = InputDevice.of(e), from.isSameMaker(as: device) { return }
+        DebugLog.write("mouse: clicked while the overlay held the mouse, laser off")
+        resetButtonState()
     }
 
     // MARK: Modifier button (Norwii pointer key)
@@ -136,6 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func modifierButton(down: Bool) {
         DebugLog.write("button: modifier \(down ? "down" : "up")")
         guard down != modifierButtonDown else { return }
+        // Held back whole: its release then finds the key already up and does nothing.
+        if down && !pressCounts { return }
         modifierButtonDown = down
         if down {
             if annotating {
@@ -198,12 +252,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings.laserButton = nil
             binding = .norwiiPointer
         }
+        self.binding = binding
 
         switch binding {
         case let .key(code, modifiers, _):
             laserButtonHotKey = HotKeyCenter.shared.register(
                 keyCode: code, modifiers: modifiers,
-                onPress: { [weak self] in self?.controller.laserButtonPressed() },
+                onPress: { [weak self] in self?.buttonPressed() },
                 onRelease: { [weak self] in self?.controller.laserButtonReleased() }
             )
             if laserButtonHotKey == nil {
@@ -244,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             monitor([.otherMouseDown, .otherMouseUp]) { [weak self] e in
                 guard e.buttonNumber == button else { return }
                 MainActor.assumeIsolated {
-                    if e.type == .otherMouseDown { self?.controller.laserButtonPressed() } else { self?.controller.laserButtonReleased() }
+                    if e.type == .otherMouseDown { self?.buttonPressed() } else { self?.controller.laserButtonReleased() }
                 }
             }
         }
