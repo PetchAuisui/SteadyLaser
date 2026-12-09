@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let screenLock = ScreenLockWatcher()
     private var gate = ButtonGate()
     private var clickMonitor: Any?
+    private let dongle = NorwiiDongle()
+    private var signalSources: [DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -52,12 +54,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.quietArea = { [weak self] in self?.settingsWindow.visibleFrame }
 
         screenLock.onChange = { [weak self] away in self?.screenLockChanged(away: away) }
+        screenLock.onSessionChange = { [weak self] active in self?.sessionChanged(active: active) }
         screenLock.start()
         watchClicksOnOverlay()
+
+        dongle.onEvent = { [weak self] event in self?.dongleEvent(event) }
+        dongle.onConnectionChange = { [weak self] in self?.dongleConnectionChanged() }
+        quitOnSignals()
 
         installMainMenu()
         bindLaserButton()
         refresh()
+        dongle.start()
         controller.start()
 
         // Opened by the user: show what the app does and how it's set up.
@@ -109,7 +117,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // The remote must go back to sending ⌃L / ⌃A and moving the cursor
+        // itself, or its Pointer key does nothing once the app is gone.
+        dongle.stop()
         controller.stop()
+    }
+
+    /// `pkill` (build.sh --install), Ctrl-C in a terminal, a closed terminal:
+    /// quit properly, so the dongle is told the app is gone.
+    private func quitOnSignals() {
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler {
+                MainActor.assumeIsolated { NSApp.terminate(nil) }
+            }
+            source.resume()
+            signalSources.append(source)
+        }
     }
 
     // MARK: - Laser button on the remote
@@ -129,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pendingPress = nil
         annotating = false
         skipRelease = false
+        stopDongleHold()
         controller.resetLaserButton()
     }
 
@@ -136,7 +162,133 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func screenLockChanged(away: Bool) {
         resetButtonState()
-        if !away { gate.cameBack(at: CACurrentMediaTime()) }
+        if !away {
+            gate.cameBack(at: CACurrentMediaTime())
+            // The dongle may have lost power while the Mac slept.
+            dongle.remind(now: true)
+        }
+    }
+
+    /// Whether this user's session is the one on screen. While another user's
+    /// is, the remote is theirs: it goes back to ⌃L / ⌃A and moving the cursor.
+    private var sessionActive = true
+
+    private func sessionChanged(active: Bool) {
+        sessionActive = active
+        refresh()
+    }
+
+    // MARK: - Norwii dongle
+    //
+    // With the dongle told the app is there, Pointer comes as its own press
+    // and release with the remote's motion in between, and the remote leaves
+    // the cursor alone: the app moves it, one point per count as Norwii
+    // Presenter does, so the laser, the spotlight and whatever is clicked
+    // next all follow the remote as before.
+
+    private var dongleHeld = false
+    private var dongleLastReport: CFTimeInterval = 0
+    private var dongleWatchdog: Timer?
+    /// The remote sends motion every 10–50 ms while Pointer is held, even
+    /// when the hand is still (the first comes up to ~0.25 s after the
+    /// press). This long without any means its release got lost (out of
+    /// range, flat battery): let go rather than leave the mouse held.
+    private let dongleSilence: CFTimeInterval = 2
+
+    /// Uses the dongle unless it's turned off in the settings, the laser is
+    /// off or another user has the screen: then the remote's Pointer goes
+    /// back to PowerPoint's ⌃L / ⌃A.
+    private var dongleWanted: Bool {
+        settings.useDongle && settings.mode != .off && sessionActive
+    }
+
+    private func updateDongle() {
+        // Not mid-hold, though: told then, the remote sends a lone ⌃A when
+        // Pointer is let go, which would latch the laser. The hold's end
+        // brings this back round.
+        dongle.wantsApp = dongleWanted || dongleHeld
+        model.dongleConnected = dongle.isConnected
+        model.dongleInUse = dongle.isConnected && dongle.wantsApp
+        if !model.dongleInUse { stopDongleHold(releasing: true) }
+    }
+
+    private func dongleConnectionChanged() {
+        refresh()
+    }
+
+    private func dongleEvent(_ event: DongleEvent) {
+        guard model.dongleInUse else { return }
+        switch event {
+        case .pointerDown:
+            if capture.isActive {
+                capture.pointerFromDongle()
+                return
+            }
+            // Its release is reported too, so no need to wait after the Mac
+            // comes back as with ⌃L / ⌃A: only not on the lock screen.
+            guard !ScreenLockWatcher.isLocked else {
+                DebugLog.write("dongle: press ignored (screen locked)")
+                return
+            }
+            dongleHeld = true
+            dongleLastReport = CACurrentMediaTime()
+            watchDongleSilence()
+            controller.laserButtonPressed(exact: true)
+        case .pointerUp:
+            stopDongleHold(releasing: true)
+        case let .motion(dx, dy):
+            guard dongleHeld else { return }
+            dongleLastReport = CACurrentMediaTime()
+            moveCursor(dx: dx, dy: dy)
+        case .pointerDoubleClick:
+            guard !ScreenLockWatcher.isLocked else { return }
+            settings.kind = (settings.kind == .laser) ? .spotlight : .laser
+        case .pointerTap, .appFlag, .remoteStatus, .other:
+            break
+        }
+    }
+
+    /// Ends a hold the dongle started, hiding the laser if `releasing`
+    /// (otherwise the caller resets the laser button itself).
+    private func stopDongleHold(releasing: Bool = false) {
+        dongleWatchdog?.invalidate()
+        dongleWatchdog = nil
+        guard dongleHeld else { return }
+        dongleHeld = false
+        if releasing { controller.laserButtonReleased() }
+        // Something changed during the hold (see `updateDongle`): tell the
+        // dongle now. Not from inside whatever called this.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.dongle.wantsApp != self.dongleWanted else { return }
+                self.refresh()
+            }
+        }
+    }
+
+    private func watchDongleSilence() {
+        dongleWatchdog?.invalidate()
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.dongleHeld,
+                      CACurrentMediaTime() - self.dongleLastReport > self.dongleSilence else { return }
+                DebugLog.write("dongle: nothing from the remote while held, laser off")
+                self.stopDongleHold(releasing: true)
+            }
+        }
+        // Common modes, as the dongle's reports: also while a menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        dongleWatchdog = timer
+    }
+
+    private func moveCursor(dx: Int, dy: Int) {
+        guard dx != 0 || dy != 0 else { return }
+        var p = DongleCursor.moved(NSEvent.mouseLocation, dx: dx, dy: dy, screens: NSScreen.screens.map(\.frame))
+        // While the overlay holds the mouse, stay off the Dock and the menu
+        // bar the way the laser controller keeps the cursor off them.
+        if controller.absorbsMouse, let inside = CursorHider.keepOffSystemUI(p).cursor { p = inside }
+        CursorHider.warp(to: p)
+        controller.cursorMoved()
     }
 
     /// Whether a press of the laser button counts now (see `ButtonGate`).
@@ -197,6 +349,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 skipRelease = true
             } else if controller.buttonHeld {
                 controller.laserButtonPressed()   // turns it off right away
+                // ⌃L … ⌃A came although the dongle should be reporting
+                // Pointer: the remote missed being told (it was asleep when
+                // the app started, or another app told it otherwise). Tell it
+                // now the pair is over; told mid-hold, its ⌃A wouldn't come.
+                if model.dongleInUse { dongle.remind(now: true) }
             } else {
                 let work = DispatchWorkItem { [weak self] in
                     MainActor.assumeIsolated {
@@ -317,7 +474,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         capture.begin { [weak self] result in
             guard let self else { return }
             if let result {
-                self.settings.laserButton = result
+                // Pointer through the dongle is the default button already.
+                self.settings.laserButton = result == .norwiiPointer ? nil : result
                 if switchToHold { self.settings.mode = .hold }
             }
             self.bindLaserButton()
@@ -357,6 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Something the menu or the settings window shows may have changed.
     private func refresh() {
+        updateDongle()
         statusItem.menu = buildMenu()
         model.changed()
     }
@@ -380,15 +539,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settings.laserButton != nil {
             menu.addItem(action("กลับไปใช้ปุ่ม Pointer ของ Norwii", #selector(clearLaserButton(_:))))
         }
+        if model.dongleConnected {
+            let use = action("รับปุ่ม Pointer ผ่าน dongle ของ Norwii", #selector(toggleUseDongle(_:)))
+            use.state = settings.useDongle ? .on : .off
+            menu.addItem(use)
+        }
         menu.addItem(.separator())
 
+        // With the dongle, Pointer's double click is reported to the app;
+        // without, the remote keeps it to switch its own mode.
+        let switchHints = model.dongleInUse
+            ? [label("สลับ: ดับเบิลคลิก Pointer")]
+            : [label("สลับ: กด Pointer 2 ครั้ง เว้นราวครึ่งวินาที"), label("Pointer ไม่ตอบสนอง? ดับเบิลคลิกเร็วๆ 1 ครั้ง")]
         menu.addItem(submenu("รูปแบบ", PointerKind.allCases.map {
             choice($0.title, $0.rawValue, selected: $0 == settings.kind, #selector(setKind(_:)))
-        } + [
-            .separator(),
-            label("สลับ: กด Pointer 2 ครั้ง เว้นราวครึ่งวินาที"),
-            label("Pointer ไม่ตอบสนอง? ดับเบิลคลิกเร็วๆ 1 ครั้ง"),
-        ]))
+        } + [.separator()] + switchHints))
         // Only the settings for what the pointer shows now. The menu is
         // rebuilt on every change, so switching Laser / Spotlight swaps them.
         switch settings.kind {
@@ -489,5 +654,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func setStability(_ sender: NSMenuItem) { if let v = Stability(rawValue: raw(sender)) { settings.stability = v } }
     @objc private func toggleHideCursor(_ sender: NSMenuItem) { settings.hideCursor.toggle() }
     @objc private func toggleDetachCursor(_ sender: NSMenuItem) { settings.detachCursor.toggle() }
+    @objc private func toggleUseDongle(_ sender: NSMenuItem) { settings.useDongle.toggle() }
     @objc private func quit(_ sender: NSMenuItem) { NSApp.terminate(nil) }
 }

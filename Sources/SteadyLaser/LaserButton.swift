@@ -291,6 +291,16 @@ final class ButtonCapture: NSObject, NSWindowDelegate {
         }
     }
 
+    var isActive: Bool { completion != nil }
+
+    /// Pointer held on a Norwii remote that reports through its dongle: it
+    /// sends no ⌃L for this window to see, so the app hands it over.
+    /// That's the default button, `LaserButton.norwiiPointer`.
+    func pointerFromDongle() {
+        guard isActive else { return }
+        finish(.norwiiPointer)
+    }
+
     /// Saves the button, or keeps waiting with a warning if it's a Norwii key
     /// other than Pointer.
     private func accept(_ button: LaserButton, from device: InputDevice?) {

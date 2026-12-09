@@ -298,6 +298,16 @@ final class Settings {
         }
     }
 
+    /// Have a Norwii USB dongle send the Pointer key straight to the app
+    /// (`NorwiiDongle`) instead of as ⌃L / ⌃A.
+    var useDongle: Bool {
+        get { defaults.object(forKey: "useDongle") as? Bool ?? true }
+        set {
+            defaults.set(newValue, forKey: "useDongle")
+            onChange?()
+        }
+    }
+
     var hideCursor: Bool {
         get { defaults.object(forKey: "hideCursor") as? Bool ?? true }
         set {

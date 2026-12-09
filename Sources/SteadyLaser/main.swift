@@ -23,6 +23,11 @@ MainActor.assumeIsolated {
         DevTools.snapshotSettings(to: args[i + 1])
         exit(0)
     }
+    if let i = args.firstIndex(of: "--dongle") {
+        let seconds = i + 1 < args.count ? Double(args[i + 1]) ?? 30 : 30
+        DevTools.dongleMonitor(seconds: seconds)
+        exit(0)
+    }
     if args.contains("--selftest") {
         DevTools.selfTest()
         exit(0)

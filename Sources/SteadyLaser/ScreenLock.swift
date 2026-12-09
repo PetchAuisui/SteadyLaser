@@ -17,6 +17,9 @@ import QuartzCore
 final class ScreenLockWatcher {
     /// Called with true when the Mac goes away, false when it comes back.
     var onChange: ((_ away: Bool) -> Void)?
+    /// Called with false when another user's session takes the screen (fast
+    /// user switching), true when this one is back.
+    var onSessionChange: ((_ active: Bool) -> Void)?
     private var observers: [NSObjectProtocol] = []
 
     func start() {
@@ -39,6 +42,10 @@ final class ScreenLockWatcher {
                 MainActor.assumeIsolated {
                     DebugLog.write("screen: \(name.rawValue)")
                     self?.onChange?(away)
+                    if name == NSWorkspace.sessionDidResignActiveNotification
+                        || name == NSWorkspace.sessionDidBecomeActiveNotification {
+                        self?.onSessionChange?(!away)
+                    }
                 }
             })
         }

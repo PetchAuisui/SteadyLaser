@@ -94,7 +94,25 @@ final class LaserController {
     /// it ends), so their taps always latch, and the next one turns it off.
     private let tapLength: CFTimeInterval = 0.3
 
-    func laserButtonPressed() {
+    /// Set while a press the dongle reported shows the laser.
+    private var exactPress = false
+
+    /// `exact`: the press is the key's own (the Norwii dongle reports when
+    /// Pointer is held and let go), not a shortcut a remote sends when a hold
+    /// starts. The laser then shows for exactly as long as it's held: a short
+    /// press doesn't latch it, a press while it shows (the last release got
+    /// lost) keeps it on, and two presses don't switch Laser / Spotlight,
+    /// which the remote's own double click does instead.
+    func laserButtonPressed(exact: Bool = false) {
+        if exact {
+            exactPress = true
+            pressHidLaser = false
+            if !buttonHeld {
+                buttonDownAt = clock()
+                setButtonHeld(true)
+            }
+            return
+        }
         if buttonHeld {
             // Latched on by an earlier tap: this press turns it off.
             pressHidLaser = true
@@ -107,6 +125,11 @@ final class LaserController {
     }
 
     func laserButtonReleased() {
+        if exactPress {
+            setButtonHeld(false)
+            exactPress = false
+            return
+        }
         if pressHidLaser {
             pressHidLaser = false
             return
@@ -118,6 +141,7 @@ final class LaserController {
     func resetLaserButton() {
         pressHidLaser = false
         setButtonHeld(false)
+        exactPress = false
         lastHiddenAt = -.infinity
     }
 
@@ -155,16 +179,24 @@ final class LaserController {
             filter.reset()
             trail.removeAll()
             let gap = now - lastHiddenAt
-            secondOfDouble = lastShownFor < doublePressFirstMax && gap >= doublePressGapMin && gap < doublePressGapMax
+            secondOfDouble = !exactPress && lastShownFor < doublePressFirstMax
+                && gap >= doublePressGapMin && gap < doublePressGapMax
             if secondOfDouble { onDoublePress?() }
             shownAt = now
         } else {
             lastHiddenAt = now
             // The press that completed a double press can't start another,
             // so a quick third press starts over instead of switching back.
-            lastShownFor = secondOfDouble ? .infinity : now - shownAt
+            // A dongle press can't start one either.
+            lastShownFor = secondOfDouble || exactPress ? .infinity : now - shownAt
         }
         wake()
+    }
+
+    /// The app moved the cursor itself (the dongle's motion while Pointer is
+    /// held). A warp sends no mouse event, so nothing else wakes the laser.
+    func cursorMoved() {
+        wakeIfNeeded()
     }
 
     // MARK: Not a mouse

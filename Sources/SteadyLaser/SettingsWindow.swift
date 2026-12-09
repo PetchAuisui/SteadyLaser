@@ -90,7 +90,7 @@ struct SettingsView: View {
                 ForEach(PointerKind.allCases, id: \.self) { Text($0.shortTitle).tag($0) }
             } label: {
                 Text("แสดงเป็น")
-                Text("ระหว่างนำเสนอ กดปุ่ม Pointer 2 ครั้ง เว้นราวครึ่งวินาที เพื่อสลับ")
+                Text("ระหว่างนำเสนอ " + model.switchHint)
             }
             .pickerStyle(.segmented)
         }
@@ -130,6 +130,10 @@ struct SettingsView: View {
             if let error = model.laserButtonError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
+            }
+            Toggle(isOn: bind(\.useDongle)) {
+                Text("รับปุ่ม Pointer ผ่าน dongle ของ Norwii")
+                Text(model.dongleStatus)
             }
         }
 

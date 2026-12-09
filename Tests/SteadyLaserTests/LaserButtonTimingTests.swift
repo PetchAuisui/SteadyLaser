@@ -108,6 +108,60 @@ final class LaserButtonTimingTests: XCTestCase {
         XCTAssertEqual(doublePresses, 0)
     }
 
+    // MARK: Presses the dongle reports
+
+    /// One hold of Pointer as the dongle reports it: shown exactly while held.
+    private func donglePress(held: CFTimeInterval) {
+        controller.laserButtonPressed(exact: true)
+        XCTAssertTrue(controller.buttonHeld)
+        now += held
+        controller.laserButtonReleased()
+        XCTAssertFalse(controller.buttonHeld)
+    }
+
+    /// The remote reports a hold ~0.2 s in; let go right after, it must not
+    /// latch the way a ⌃L tap does: no motion comes without the key held.
+    func testShortDonglePressDoesNotLatch() {
+        donglePress(held: 0.05)
+        now += 2
+        XCTAssertFalse(controller.buttonHeld)
+    }
+
+    /// A release that got lost: the next press keeps the laser on rather
+    /// than turning it off, and its release hides it.
+    func testDonglePressWhileShownKeepsItOn() {
+        controller.laserButtonPressed(exact: true)
+        now += 1
+        controller.laserButtonPressed(exact: true)
+        XCTAssertTrue(controller.buttonHeld)
+        now += 1
+        controller.laserButtonReleased()
+        XCTAssertFalse(controller.buttonHeld)
+    }
+
+    /// The remote reports its own double click; two holds are just two holds.
+    func testDonglePressesDoNotSwitch() {
+        donglePress(held: 0.7)
+        now += 0.7
+        donglePress(held: 1.5)
+        now += 0.8
+        donglePress(held: 0.5)
+        XCTAssertEqual(doublePresses, 0)
+    }
+
+    /// Back to ⌃L … ⌃A (the remote missed being told): those work as before.
+    func testRemotePressesAfterDonglePresses() {
+        donglePress(held: 0.6)
+        now += 3
+        remotePress(shown: 0.7)
+        now += 0.7
+        remotePress(shown: 1.5)
+        XCTAssertEqual(doublePresses, 1)
+        tap()
+        now += 3
+        XCTAssertTrue(controller.buttonHeld, "a ⌃L tap still latches")
+    }
+
     func testResetForgetsTheLastPress() {
         remotePress(shown: 0.5)
         controller.resetLaserButton()
