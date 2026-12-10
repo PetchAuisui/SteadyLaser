@@ -28,6 +28,21 @@ enum DongleEvent: Equatable, Sendable {
     case other([UInt8])
 }
 
+/// What the dongle is told about the app, which decides what the remote's
+/// Pointer key does.
+enum DongleMode: Equatable, Sendable {
+    /// No app: Pointer sends ⌃L / ⌃A and the remote moves the cursor, or,
+    /// after the remote's own double click, fires its physical laser.
+    case none
+    /// Pointer comes to the app as its own press, motion and release
+    /// (`DongleEvent`), and the remote leaves the cursor alone.
+    case pointer
+    /// The remote fires its own physical laser while Pointer is held, as in
+    /// Norwii Presenter's Physical Laser mode. A double click still comes to
+    /// the app, to switch back.
+    case physicalLaser
+}
+
 /// The Norwii vendor HID protocol, as Norwii Presenter speaks it (read from
 /// its binary, then checked on a real N95s and its "BLE Presenter Dongle",
 /// 3243:0382). Reports are 8 bytes, byte 0 the report ID: 0x03 in, 0x81 out.
@@ -46,16 +61,25 @@ enum DongleProtocol {
         return r
     }
 
-    /// Tells the dongle whether an app is handling the Pointer key. With one
-    /// (flag 0x03, what Norwii Presenter sends while it runs) the remote
-    /// reports Pointer here instead of sending ⌃L / ⌃A and moving the cursor;
-    /// without (0x00, what it sends when it quits) it goes back to that.
-    static func appCommand(present: Bool) -> [UInt8] {
-        command([0x81, 0x4B, 0x52, 0x03, appFlag(present: present), 0x02, 0x00])
+    /// Tells the dongle what the app wants the Pointer key to do (see
+    /// `DongleMode`): the "is there an app" flag Norwii Presenter sends.
+    static func appCommand(_ mode: DongleMode) -> [UInt8] {
+        command([0x81, 0x4B, 0x52, 0x03, appFlag(mode), 0x02, 0x00])
     }
 
-    /// The flag byte of the app command, echoed by the remote's answer (`03 51 4B 52 03 MM`).
-    static func appFlag(present: Bool) -> UInt8 { present ? 0x03 : 0x00 }
+    /// The flag byte of the app command, echoed by the remote's answer
+    /// (`03 51 4B 52 03 MM`). Bit 0 is "an app is there". Norwii Presenter
+    /// sends 0x03 for its on-screen effects and 0x11 for its Physical Laser
+    /// mode (read from its own log: while 0x11 is set it hears no long press
+    /// at all, then a double click takes it on to the next mode), and 0x00
+    /// when it quits.
+    static func appFlag(_ mode: DongleMode) -> UInt8 {
+        switch mode {
+        case .none: 0x00
+        case .pointer: 0x03
+        case .physicalLaser: 0x11
+        }
+    }
 
     static func parse(_ r: [UInt8]) -> DongleEvent? {
         guard r.count >= 6, r[0] == 0x03 else { return nil }
@@ -112,14 +136,14 @@ enum DongleCursor {
 /// Norwii Presenter uses. Opening it needs no Input Monitoring: it isn't a
 /// keyboard or a mouse, and the dongle's keyboard and mouse are left alone.
 ///
-/// While `wantsApp` is on, the dongle is told an app is there, so the
-/// Pointer key comes here as its own press, motion and release (see
-/// `DongleEvent`). The dongle passes that on to the remote, which misses it
-/// while asleep, so it's told again whenever it (re)appears, when the remote
-/// reports in, after the Mac comes back, and when the remote is caught
-/// sending ⌃L / ⌃A anyway (`remind`). It's told the app is gone when
-/// `wantsApp` goes off and on `stop()`, so the remote goes back to sending
-/// ⌃L / ⌃A by itself.
+/// The dongle is told `mode`: with `.pointer` the Pointer key comes here as
+/// its own press, motion and release (see `DongleEvent`), with
+/// `.physicalLaser` the remote fires its own laser. The dongle passes that
+/// on to the remote, which misses it while asleep, so it's told again
+/// whenever it (re)appears, when the remote reports in, after the Mac comes
+/// back, and when the remote is caught sending ⌃L / ⌃A anyway (`remind`).
+/// It's told the app is gone when `mode` goes back to `.none` and on
+/// `stop()`, so the remote goes back to sending ⌃L / ⌃A by itself.
 @MainActor
 final class NorwiiDongle {
     var onEvent: ((DongleEvent) -> Void)?
@@ -135,9 +159,9 @@ final class NorwiiDongle {
     /// Name of the dongle, for the menu.
     private(set) var productName = ""
 
-    /// Whether the dongle should send Pointer here (an app is there).
-    var wantsApp = false {
-        didSet { if wantsApp != oldValue { tell() } }
+    /// What the remote's Pointer should do (`.none`: no app is there).
+    var mode: DongleMode = .none {
+        didSet { if mode != oldValue { tell() } }
     }
 
     func start() {
@@ -179,7 +203,7 @@ final class NorwiiDongle {
     /// app quits, so the remote isn't left reporting to no one.
     func stop() {
         guard let m = manager else { return }
-        send(DongleProtocol.appCommand(present: false))
+        send(DongleProtocol.appCommand(.none))
         IOHIDManagerUnscheduleFromRunLoop(m, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
         manager = nil
@@ -206,7 +230,7 @@ final class NorwiiDongle {
         guard isConnected else { return }
         lastTold = CACurrentMediaTime()
         remoteAnswered = false
-        send(DongleProtocol.appCommand(present: wantsApp))
+        send(DongleProtocol.appCommand(mode))
     }
 
     private func send(_ report: [UInt8]) {
@@ -247,7 +271,7 @@ final class NorwiiDongle {
         }
         switch event {
         case let .appFlag(flag):
-            remoteAnswered = flag == DongleProtocol.appFlag(present: wantsApp)
+            remoteAnswered = flag == DongleProtocol.appFlag(mode)
         case .remoteStatus:
             // The flag goes to the remote, which misses it while asleep: tell
             // it again when it shows up, unless it already answered.

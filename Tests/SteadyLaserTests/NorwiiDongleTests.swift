@@ -15,8 +15,15 @@ final class NorwiiDongleTests: XCTestCase {
 
     /// Byte for byte what Norwii Presenter sends, and what the dongle took.
     func testAppCommands() {
-        XCTAssertEqual(DongleProtocol.appCommand(present: true), bytes("81 4B 52 03 03 02 00 26"))
-        XCTAssertEqual(DongleProtocol.appCommand(present: false), bytes("81 4B 52 03 00 02 00 23"))
+        XCTAssertEqual(DongleProtocol.appCommand(.pointer), bytes("81 4B 52 03 03 02 00 26"))
+        XCTAssertEqual(DongleProtocol.appCommand(.none), bytes("81 4B 52 03 00 02 00 23"))
+    }
+
+    /// Norwii Presenter's Physical Laser mode: flag 0x11 (its log shows
+    /// `81 4B 52 03 11 02 00` and the remote answering 0x11).
+    func testPhysicalLaserCommand() {
+        XCTAssertEqual(DongleProtocol.appCommand(.physicalLaser), bytes("81 4B 52 03 11 02 00 34"))
+        XCTAssertEqual(DongleProtocol.parse(bytes("03 51 4B 52 03 11 02 00")), .appFlag(DongleProtocol.appFlag(.physicalLaser)))
     }
 
     func testChecksumIsTheLowByteOfTheSum() {
@@ -40,8 +47,8 @@ final class NorwiiDongleTests: XCTestCase {
         XCTAssertEqual(parse("03 51 4B 52 03 03 02 00"), .appFlag(0x03))
         XCTAssertEqual(parse("03 51 4B 52 03 00 02 00"), .appFlag(0x00))
         // What the answer is compared with, to know the remote took it.
-        XCTAssertEqual(DongleProtocol.appFlag(present: true), 0x03)
-        XCTAssertEqual(DongleProtocol.appFlag(present: false), 0x00)
+        XCTAssertEqual(DongleProtocol.appFlag(.pointer), 0x03)
+        XCTAssertEqual(DongleProtocol.appFlag(.none), 0x00)
     }
 
     func testOtherReports() {

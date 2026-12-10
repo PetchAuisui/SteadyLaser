@@ -22,14 +22,27 @@ final class AppModel: ObservableObject {
     var dongleInUse = false
     /// A Norwii USB dongle is plugged in, whether or not it's used.
     var dongleConnected = false
+    /// The remote's physical laser is what Pointer shows now (told through the dongle).
+    var physicalLaserInUse = false
 
-    /// How the remote's Pointer switches Laser / Spotlight.
+    /// The physical laser can be picked: the dongle is there to tell the
+    /// remote to fire it.
+    var physicalLaserAvailable: Bool { dongleConnected && settings.useDongle }
+
+    /// What Pointer shows, as the menu and the settings window show it.
+    var pointer: PointerChoice { settings.pointer(physicalAvailable: physicalLaserAvailable) }
+    var pointerChoices: [PointerChoice] { PointerChoice.available(physical: physicalLaserAvailable) }
+
+    /// How the remote's Pointer switches Laser / Spotlight (and the physical laser).
     var switchHint: String {
-        dongleInUse ? "ดับเบิลคลิก Pointer เพื่อสลับ" : "กด Pointer 2 ครั้ง เว้นราวครึ่งวินาที เพื่อสลับ"
+        dongleInUse
+            ? "ดับเบิลคลิก Pointer เพื่อวน เลเซอร์ → สปอตไลต์ → เลเซอร์จริงของรีโมต"
+            : "กด Pointer 2 ครั้ง เว้นราวครึ่งวินาที เพื่อสลับ"
     }
 
     var dongleStatus: String {
         if !dongleConnected { return "ไม่พบ dongle: ใช้ ⌃L / ⌃A ที่รีโมตส่งมาแทน (ต่อ Bluetooth ตรงก็แบบนี้)" }
+        if physicalLaserInUse { return "เสียบอยู่: แอปบอกรีโมตให้ยิงเลเซอร์จริงของมันเองตอนกดค้าง Pointer (ถ้ารีโมตหลับอยู่ จะได้รับตอนกดครั้งแรก)" }
         if dongleInUse { return "เสียบอยู่: แอปบอกรีโมตให้ส่งปุ่ม Pointer มาที่แอปตรงๆ แทน ⌃L / ⌃A (ถ้ารีโมตหลับอยู่ จะได้รับตอนกดครั้งแรก)" }
         return "เสียบอยู่ แต่ไม่ได้ใช้: รีโมตส่ง ⌃L / ⌃A ตามปกติ"
     }

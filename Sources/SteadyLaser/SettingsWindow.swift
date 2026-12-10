@@ -60,9 +60,10 @@ struct SettingsView: View {
         HStack(alignment: .top, spacing: 0) {
             Form {
                 pointerSection
-                switch settings.kind {
+                switch model.pointer {
                 case .laser: laserSection
                 case .spotlight: spotlightSection
+                case .physical: physicalLaserSection
                 }
             }
             .formStyle(.grouped)
@@ -86,8 +87,11 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Picker(selection: bind(\.kind)) {
-                ForEach(PointerKind.allCases, id: \.self) { Text($0.shortTitle).tag($0) }
+            Picker(selection: Binding(
+                get: { model.pointer },
+                set: { if $0 != model.pointer { settings.setPointer($0) } }
+            )) {
+                ForEach(model.pointerChoices, id: \.self) { Text($0.shortTitle).tag($0) }
             } label: {
                 Text("แสดงเป็น")
                 Text("ระหว่างนำเสนอ " + model.switchHint)
@@ -166,6 +170,15 @@ struct SettingsView: View {
                 ForEach(LaserSize.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+        }
+    }
+
+    private var physicalLaserSection: some View {
+        Section("เลเซอร์จริงของรีโมต") {
+            Text("กดค้าง Pointer แล้วรีโมตยิงเลเซอร์จริงของมันเอง แอปไม่วาดอะไรบนจอ เห็นชัดบนจอโปรเจกเตอร์ แต่อาจมองไม่เห็นบนทีวีหรือจอ LED")
+            Text("แอปบอกรีโมตผ่าน dongle ของ Norwii ถ้ารีโมตหลับอยู่ตอนเลือก ครั้งแรกที่กดอาจเป็นเลเซอร์ของแอป แล้วครั้งต่อไปเป็นเลเซอร์จริง ดับเบิลคลิก Pointer เพื่อกลับไปใช้เลเซอร์ของแอป")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
