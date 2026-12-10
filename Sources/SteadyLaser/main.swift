@@ -25,7 +25,7 @@ MainActor.assumeIsolated {
     }
     if let i = args.firstIndex(of: "--dongle") {
         let seconds = i + 1 < args.count ? Double(args[i + 1]) ?? 30 : 30
-        DevTools.dongleMonitor(seconds: seconds)
+        DevTools.dongleMonitor(seconds: seconds, mode: args.contains("--physical-laser") ? .physicalLaser : .pointer)
         exit(0)
     }
     if args.contains("--selftest") {

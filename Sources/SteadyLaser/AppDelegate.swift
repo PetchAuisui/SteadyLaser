@@ -197,18 +197,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Uses the dongle unless it's turned off in the settings, the laser is
     /// off or another user has the screen: then the remote's Pointer goes
-    /// back to PowerPoint's ⌃L / ⌃A.
-    private var dongleWanted: Bool {
-        settings.useDongle && settings.mode != .off && sessionActive
+    /// back to PowerPoint's ⌃L / ⌃A. With the physical laser picked, the
+    /// remote is told to fire its own laser instead of reporting Pointer.
+    private var wantedDongleMode: DongleMode {
+        guard settings.useDongle && settings.mode != .off && sessionActive else { return .none }
+        return settings.physicalLaser ? .physicalLaser : .pointer
     }
 
     private func updateDongle() {
         // Not mid-hold, though: told then, the remote sends a lone ⌃A when
         // Pointer is let go, which would latch the laser. The hold's end
         // brings this back round.
-        dongle.wantsApp = dongleWanted || dongleHeld
+        if !dongleHeld { dongle.mode = wantedDongleMode }
         model.dongleConnected = dongle.isConnected
-        model.dongleInUse = dongle.isConnected && dongle.wantsApp
+        model.dongleInUse = dongle.isConnected && dongle.mode != .none
+        model.physicalLaserInUse = model.dongleInUse && dongle.mode == .physicalLaser
+        controller.physicalLaser = model.physicalLaserInUse
         if !model.dongleInUse { stopDongleHold(releasing: true) }
     }
 
@@ -236,13 +240,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.laserButtonPressed(exact: true)
         case .pointerUp:
             stopDongleHold(releasing: true)
+            // Told to fire its own laser, the remote shouldn't report the
+            // hold at all: it missed being told (asleep). Tell it again now
+            // the hold is over, so the next press is the physical laser.
+            if dongle.mode == .physicalLaser { dongle.remind(now: true) }
         case let .motion(dx, dy):
             guard dongleHeld else { return }
             dongleLastReport = CACurrentMediaTime()
             moveCursor(dx: dx, dy: dy)
         case .pointerDoubleClick:
+            // Laser → Spotlight → the remote's physical laser → Laser. The
+            // remote reports the double click in its physical laser mode
+            // too, so it's also the way back from there.
             guard !ScreenLockWatcher.isLocked else { return }
-            settings.kind = (settings.kind == .laser) ? .spotlight : .laser
+            settings.setPointer(model.pointer.next)
         case .pointerTap, .appFlag, .remoteStatus, .other:
             break
         }
@@ -260,7 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // dongle now. Not from inside whatever called this.
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.dongle.wantsApp != self.dongleWanted else { return }
+                guard let self, self.dongle.mode != self.wantedDongleMode else { return }
                 self.refresh()
             }
         }
@@ -547,16 +558,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         // With the dongle, Pointer's double click is reported to the app;
-        // without, the remote keeps it to switch its own mode.
+        // without, the remote keeps it to switch its own mode (PowerPoint
+        // laser / its physical laser).
         let switchHints = model.dongleInUse
-            ? [label("สลับ: ดับเบิลคลิก Pointer")]
-            : [label("สลับ: กด Pointer 2 ครั้ง เว้นราวครึ่งวินาที"), label("Pointer ไม่ตอบสนอง? ดับเบิลคลิกเร็วๆ 1 ครั้ง")]
-        menu.addItem(submenu("รูปแบบ", PointerKind.allCases.map {
-            choice($0.title, $0.rawValue, selected: $0 == settings.kind, #selector(setKind(_:)))
+            ? [label("วน: ดับเบิลคลิก Pointer (เลเซอร์ → สปอตไลต์ → เลเซอร์จริง)")]
+            : [label("สลับ: กด Pointer 2 ครั้ง เว้นราวครึ่งวินาที"),
+               label("ดับเบิลคลิกเร็วๆ: สลับเลเซอร์จริงของรีโมต กับเลเซอร์ของแอป")]
+        menu.addItem(submenu("รูปแบบ", model.pointerChoices.map {
+            choice($0.title, $0.rawValue, selected: $0 == model.pointer, #selector(setPointer(_:)))
         } + [.separator()] + switchHints))
         // Only the settings for what the pointer shows now. The menu is
         // rebuilt on every change, so switching Laser / Spotlight swaps them.
-        switch settings.kind {
+        switch model.pointer {
+        case .physical:
+            break
         case .laser:
             menu.addItem(submenu("รูปแบบเลเซอร์", LaserStyle.allCases.map {
                 choice($0.title, $0.rawValue, selected: $0 == settings.style, #selector(setStyle(_:)))
@@ -645,7 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let v = LaserMode(rawValue: raw(sender)) else { return }
         settings.mode = v
     }
-    @objc private func setKind(_ sender: NSMenuItem) { if let v = PointerKind(rawValue: raw(sender)) { settings.kind = v } }
+    @objc private func setPointer(_ sender: NSMenuItem) { if let v = PointerChoice(rawValue: raw(sender)) { settings.setPointer(v) } }
     @objc private func setStyle(_ sender: NSMenuItem) { if let v = LaserStyle(rawValue: raw(sender)) { settings.style = v } }
     @objc private func setColor(_ sender: NSMenuItem) { if let v = LaserColor(rawValue: raw(sender)) { settings.color = v } }
     @objc private func setSize(_ sender: NSMenuItem) { if let v = LaserSize(rawValue: raw(sender)) { settings.size = v } }

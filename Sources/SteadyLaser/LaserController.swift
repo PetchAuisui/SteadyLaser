@@ -80,6 +80,21 @@ final class LaserController {
         isPaused = false
     }
 
+    /// The remote fires its own physical laser (told through the dongle):
+    /// the app shows nothing then, whatever the mode, except for a press
+    /// that still reaches it (as ⌃L / ⌃A or through the dongle) because the
+    /// remote missed being told, so that press shows the app's laser instead
+    /// of nothing.
+    var physicalLaser = false {
+        didSet { if physicalLaser != oldValue { wake() } }
+    }
+
+    /// The mode the laser follows: "hold" while the physical laser is in use.
+    private var mode: LaserMode {
+        let m = Settings.shared.mode
+        return physicalLaser && m != .off ? .hold : m
+    }
+
     /// Time source for the button's tap / hold / double-press timing (tests replace it).
     var clock: () -> CFTimeInterval = CACurrentMediaTime
 
@@ -218,7 +233,7 @@ final class LaserController {
 
     private func wakeIfNeeded() {
         guard isPaused else { return }
-        switch Settings.shared.mode {
+        switch mode {
         case .off, .hold:
             // Mouse movement alone doesn't show anything in these modes.
             guard opacity > 0 || buttonHeld else { return }
@@ -276,7 +291,7 @@ final class LaserController {
         if inQuietArea && !buttonHeld {
             target = 0
         } else {
-            switch s.mode {
+            switch mode {
             case .off: target = 0
             case .always: target = 1
             case .hold: target = buttonHeld ? 1 : 0

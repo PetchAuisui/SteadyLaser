@@ -33,6 +33,51 @@ enum PointerKind: String, CaseIterable {
     }
 }
 
+/// What the remote's Pointer shows: the app's own pointer (`PointerKind`)
+/// or the remote's physical laser. The physical laser is there only through
+/// a Norwii dongle: with the app running, the remote fires it only when the
+/// dongle tells it to (`DongleMode.physicalLaser`).
+enum PointerChoice: String, CaseIterable {
+    case laser, spotlight, physical
+
+    init(_ kind: PointerKind) {
+        self = kind == .spotlight ? .spotlight : .laser
+    }
+
+    var title: String {
+        switch self {
+        case .laser: PointerKind.laser.title
+        case .spotlight: PointerKind.spotlight.title
+        case .physical: "เลเซอร์จริงของรีโมต (Physical Laser)"
+        }
+    }
+
+    /// For a segment in the settings window.
+    var shortTitle: String {
+        switch self {
+        case .laser: PointerKind.laser.shortTitle
+        case .spotlight: PointerKind.spotlight.shortTitle
+        case .physical: "เลเซอร์จริง"
+        }
+    }
+
+    /// Pointer's double click through the dongle goes round them in this
+    /// order, the way Norwii Presenter goes round its modes with Physical
+    /// Laser last.
+    var next: PointerChoice {
+        switch self {
+        case .laser: .spotlight
+        case .spotlight: .physical
+        case .physical: .laser
+        }
+    }
+
+    /// The choices there are: the physical laser only with the dongle.
+    static func available(physical: Bool) -> [PointerChoice] {
+        physical ? allCases : [.laser, .spotlight]
+    }
+}
+
 /// How the laser dot looks.
 enum LaserStyle: String, CaseIterable {
     case dot, glow, comet
@@ -247,6 +292,34 @@ final class Settings {
         // Spotlight used to be a laser style: carry it over.
         get { value("pointerKind", defaults.string(forKey: "laserStyle") == "spotlight" ? .spotlight : .laser) }
         set { store(newValue, "pointerKind") }
+    }
+
+    /// The remote fires its own physical laser instead of the app showing
+    /// `kind`. Only where the dongle can tell it to (`pointer(physicalAvailable:)`).
+    var physicalLaser: Bool {
+        get { defaults.bool(forKey: "physicalLaser") }
+        set {
+            defaults.set(newValue, forKey: "physicalLaser")
+            onChange?()
+        }
+    }
+
+    /// What Pointer shows. Without the dongle the physical laser can't be
+    /// told to fire, so it's the app's pointer whatever was picked.
+    func pointer(physicalAvailable: Bool) -> PointerChoice {
+        physicalAvailable && physicalLaser ? .physical : PointerChoice(kind)
+    }
+
+    /// Picks what Pointer shows. Laser or spotlight also turns the physical
+    /// laser off, in one change, so the dongle is told once.
+    func setPointer(_ choice: PointerChoice) {
+        switch choice {
+        case .physical:
+            physicalLaser = true
+        case .laser, .spotlight:
+            defaults.set(false, forKey: "physicalLaser")
+            store(choice == .spotlight ? PointerKind.spotlight : .laser, "pointerKind")
+        }
     }
 
     var style: LaserStyle {

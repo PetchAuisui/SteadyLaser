@@ -1,11 +1,14 @@
 import AppKit
 
 extension DevTools {
-    /// `--dongle [seconds]`: tells a plugged-in Norwii dongle an app is there,
-    /// prints what it reports (hold Pointer, turn the remote, double click),
-    /// then tells it the app is gone. Quit Steady Laser first: both would
-    /// tell the dongle, and the first to quit would take it from the other.
-    static func dongleMonitor(seconds: TimeInterval) {
+    /// `--dongle [seconds] [--physical-laser]`: tells a plugged-in Norwii
+    /// dongle an app is there, prints what it reports (hold Pointer, turn the
+    /// remote, double click), then tells it the app is gone. With
+    /// `--physical-laser` the remote is told to fire its own laser instead,
+    /// so a hold should light it and report nothing. Quit Steady Laser first:
+    /// both would tell the dongle, and the first to quit would take it from
+    /// the other.
+    static func dongleMonitor(seconds: TimeInterval, mode: DongleMode = .pointer) {
         setvbuf(stdout, nil, _IOLBF, 0)
         let dongle = NorwiiDongle()
         let start = CACurrentMediaTime()
@@ -30,7 +33,7 @@ extension DevTools {
         dongle.onConnectionChange = {
             say(dongle.isConnected ? "dongle: \(dongle.productName)" : "dongle: unplugged")
         }
-        dongle.wantsApp = true
+        dongle.mode = mode
         dongle.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             MainActor.assumeIsolated {
@@ -52,7 +55,7 @@ extension DevTools {
             _ = Unmanaged.passRetained(source)   // lives until exit
         }
 
-        say("listening for \(Int(seconds)) s (Ctrl-C to stop)")
+        say("told the remote: \(mode), listening for \(Int(seconds)) s (Ctrl-C to stop)")
         RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
         dongle.stop()
         say("told the dongle the app is gone")
