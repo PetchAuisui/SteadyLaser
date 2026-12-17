@@ -18,6 +18,8 @@ public readonly record struct Rect2(double X, double Y, double Width, double Hei
 
     public bool Contains(Point2 p) => p.X >= MinX && p.X < MaxX && p.Y >= MinY && p.Y < MaxY;
 
+    public bool Overlaps(Rect2 o) => o.MinX < MaxX && o.MaxX > MinX && o.MinY < MaxY && o.MaxY > MinY;
+
     /// <summary>The nearest place to <paramref name="p"/> a cursor can be in here.</summary>
     public Point2 Clamp(Point2 p) => new(
         Math.Min(Math.Max(p.X, MinX), MaxX - 1),

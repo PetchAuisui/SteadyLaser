@@ -217,5 +217,5 @@ internal static class Native
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool WriteFile(SafeFileHandle file, byte[] buffer, int length, out int written, nint overlapped);
     [DllImport("kernel32.dll")] public static extern bool CancelIoEx(SafeFileHandle file, nint overlapped);
-    [DllImport("kernel32.dll")] public static extern uint WaitForSingleObject(nint handle, uint milliseconds);
+    [DllImport("kernel32.dll")] public static extern uint WaitForSingleObject(SafeWaitHandle handle, uint milliseconds);
 }

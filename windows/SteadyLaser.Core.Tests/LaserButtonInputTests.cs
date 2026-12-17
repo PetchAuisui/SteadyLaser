@@ -131,6 +131,60 @@ public class LaserButtonInputTests
         Assert.False(_state.Held);
     }
 
+    /// <summary>It's still held when the window that asked for it closes, and
+    /// repeats: let go soon after, that would look like a tap and latch the laser on.</summary>
+    [Fact]
+    public void AButtonJustChosenWaitsForItsRelease()
+    {
+        _input.BindChosen(new LaserButton.Key(B, KeyModifiers.None, "", Remote));
+        Press(Remote, B, B);
+        Assert.False(_state.Held);
+        Release(Remote, B);
+        Assert.False(_state.Held);
+        Press(Remote, B);
+        Assert.True(_state.Held);
+    }
+
+    /// <summary>It's chosen by its release.</summary>
+    [Fact]
+    public void AModifierJustChosenWorksAtOnce()
+    {
+        _input.BindChosen(new LaserButton.Key(Ctrl, KeyModifiers.None, "", Remote));
+        Press(Remote, Ctrl);
+        Assert.True(_state.Held);
+    }
+
+    [Fact]
+    public void UnpluggedMidPressLetsGo()
+    {
+        BindKey(B, KeyModifiers.None, Remote);
+        Press(Remote, B);
+        _input.DevicesChanged([Keyboard]);
+        Assert.True(_state.Held);
+        _input.DevicesChanged([Remote]);
+        Assert.False(_state.Held);
+        Press(Remote, B);   // plugged in again
+        Assert.True(_state.Held);
+    }
+
+    [Fact]
+    public void ALostRemoteLetsGoOfPointer()
+    {
+        Press(Norwii, Ctrl, L);
+        _input.DevicesChanged([Norwii]);
+        Assert.False(_state.Held);
+    }
+
+    /// <summary>The dongle holds Pointer, not these keys: it says itself when it's gone.</summary>
+    [Fact]
+    public void AnotherDeviceThatGoesDoesNotEndAHoldOfTheDongle()
+    {
+        Press(Norwii, Ctrl, L, Ctrl, A);
+        _state.Pressed(PressSource.Dongle);
+        _input.DevicesChanged([Norwii]);
+        Assert.True(_state.Held);
+    }
+
     /// <summary>The press that woke the PC may still be arriving.</summary>
     [Fact]
     public void ABoundKeyWaitsAMomentAfterThePcComesBack()
@@ -152,7 +206,7 @@ public class LaserButtonInputTests
         BindKey(B, KeyModifiers.None, Remote);
         Press(Remote, Ctrl, B);
         Assert.False(_state.Held);
-        _input.ForgetModifiers();
+        _input.DevicesChanged([]);
         Press(Remote, B);
         Assert.True(_state.Held);
     }

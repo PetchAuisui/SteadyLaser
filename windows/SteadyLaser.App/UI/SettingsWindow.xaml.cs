@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -44,12 +43,17 @@ internal sealed partial class SettingsWindow : Window
 
         Refresh();
         app.Changed += Refresh;
-        Activated += (_, _) => Refresh();   // Norwii Presenter may have been opened or closed meanwhile
+        Activated += (_, _) =>
+        {
+            Refresh();   // "open at login" may have been changed in the menu
+            LookForNorwiiPresenter();
+        };
+        LookForNorwiiPresenter();
     }
 
-    protected override void OnClosing(CancelEventArgs e)
+    protected override void OnClosed(EventArgs e)
     {
-        base.OnClosing(e);
+        base.OnClosed(e);
         _app.Changed -= Refresh;
     }
 
@@ -71,13 +75,13 @@ internal sealed partial class SettingsWindow : Window
         ButtonRow.Description = Texts.Button(s);
         PointerButton.Visibility = Visible(s.LaserButton is not null);
         DongleRow.Description = Texts.Dongle(_app);
-        PresenterWarning.Visibility = Visible(NorwiiPresenterRuns());
         Preview.Show(pointer, s);
     }
 
     private static Visibility Visible(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
 
-    private static bool NorwiiPresenterRuns()
+    /// <summary>Goes through every process there is, so not at each change.</summary>
+    private void LookForNorwiiPresenter()
     {
         var found = false;
         foreach (var p in Process.GetProcesses())
@@ -85,7 +89,7 @@ internal sealed partial class SettingsWindow : Window
             found |= p.ProcessName.Contains("norwii", StringComparison.OrdinalIgnoreCase);
             p.Dispose();
         }
-        return found;
+        PresenterWarning.Visibility = Visible(found);
     }
 
     // Controls to settings and back

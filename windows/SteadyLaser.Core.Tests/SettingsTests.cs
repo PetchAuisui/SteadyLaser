@@ -42,6 +42,8 @@ public sealed class SettingsTests : IDisposable
     [Theory]
     [InlineData("not json")]
     [InlineData("[1, 2]")]
+    [InlineData("")]
+    [InlineData("""{ "laserSize": "large", "laserSize": "small" }""")]
     [InlineData("""{ "laserMode": "disco", "laserSize": 2, "laserStyle": "1", "hideCursor": "yes", "laserButton": { "kind": "joystick" } }""")]
     public void UnreadableValuesFallBack(string content)
     {

@@ -43,19 +43,21 @@ internal sealed class TrayIcon : IDisposable
 
     private void Add()
     {
-        Redraw();
-        var data = Data;
         // The taskbar may not be there yet at login: TaskbarCreated brings this back then.
-        if (!Native.Shell_NotifyIconW(Native.NIM_ADD, ref data)) Log.Write("the tray icon couldn't be added");
-        Native.Shell_NotifyIconW(Native.NIM_SETVERSION, ref data);
+        if (!Tell(Native.NIM_ADD)) Log.Write("the tray icon couldn't be added");
+        Tell(Native.NIM_SETVERSION);
     }
 
-    private void Update()
+    private void Update() => Tell(Native.NIM_MODIFY);
+
+    /// <summary>Tells the taskbar how the icon is now.</summary>
+    private bool Tell(uint message)
     {
         var old = Redraw();
         var data = Data;
-        Native.Shell_NotifyIconW(Native.NIM_MODIFY, ref data);
+        var told = Native.Shell_NotifyIconW(message, ref data);
         if (old != 0) Native.DestroyIcon(old);
+        return told;
     }
 
     private void Clicked(int message, int x, int y)

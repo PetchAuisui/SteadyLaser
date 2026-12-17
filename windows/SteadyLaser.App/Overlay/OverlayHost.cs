@@ -51,6 +51,7 @@ internal sealed class OverlayHost : IDisposable
                 if (_overlay == overlay) _retry.Restart();
             });
             _overlay = overlay;
+            overlay.Start();
             Absorb();
         }
         catch (Exception e)
@@ -85,16 +86,18 @@ internal sealed class OverlayHost : IDisposable
     /// cursor hidden: there'd be nothing to point with.</summary>
     private void CheckQuiet()
     {
-        if (_overlay is not { } overlay || !Native.GetCursorPos(out var at)) return;
+        // The lock screen needs its cursor too, and only Windows can draw there.
+        if (_overlay is { } overlay) overlay.Quiet = ScreenLock.IsLocked() || IsOverSomethingQuiet(overlay);
+    }
+
+    private static bool IsOverSomethingQuiet(Overlay overlay)
+    {
+        if (!Native.GetCursorPos(out var at)) return overlay.Quiet;
         const uint root = 2, desktopBand = 1;
         var under = Native.GetAncestor(Native.WindowFromPoint(at), root);
-        if (under == 0 || overlay.Owns(under))
-        {
-            overlay.Quiet = false;
-            return;
-        }
+        if (under == 0 || overlay.Owns(under)) return false;
         Native.GetWindowThreadProcessId(under, out var process);
-        overlay.Quiet = process == Environment.ProcessId || Native.GetWindowBand(under, out var band) && band > desktopBand;
+        return process == Environment.ProcessId || Native.GetWindowBand(under, out var band) && band > desktopBand;
     }
 
     public void Dispose()

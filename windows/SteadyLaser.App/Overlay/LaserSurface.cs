@@ -1,4 +1,5 @@
 using System.Numerics;
+using Microsoft.Win32.SafeHandles;
 using SteadyLaser.Core;
 using Vortice.DCommon;
 using Vortice.Direct2D1;
@@ -20,16 +21,12 @@ namespace SteadyLaser.App;
 /// </summary>
 internal sealed class LaserSurface : IDisposable
 {
-    private readonly ID3D11Device _device;
+    /// <summary>Everything to let go of, the last made first.</summary>
+    private readonly Stack<IDisposable> _owned = [];
     private readonly IDXGISwapChain2 _swapChain;
-    private readonly nint _frameReady;
+    private readonly SafeWaitHandle _frameReady;
     private readonly ID2D1Factory1 _factory;
-    private readonly ID2D1Device _d2dDevice;
     private readonly ID2D1DeviceContext _context;
-    private readonly ID2D1Bitmap1 _target;
-    private readonly IDCompositionDevice _composition;
-    private readonly IDCompositionTarget _compositionTarget;
-    private readonly IDCompositionVisual _visual;
     private readonly Rect2 _bounds;
     private readonly double _scale;
 
@@ -43,19 +40,55 @@ internal sealed class LaserSurface : IDisposable
     public LaserSurface(nint hwnd, Rect2 bounds, double scale)
     {
         (_bounds, _scale) = (bounds, scale);
+        try
+        {
+            var device = Own(CreateDevice());
+            using var dxgi = device.QueryInterface<IDXGIDevice>();
+            using var adapter = dxgi.GetParent<IDXGIAdapter>();
+            Adapter = adapter.Description.Description;
+
+            _swapChain = Own(CreateSwapChain(device, adapter));
+            // One frame in flight: the cursor is read as late as it can be.
+            _swapChain.MaximumFrameLatency = 1;
+            _frameReady = Own(new SafeWaitHandle(_swapChain.FrameLatencyWaitableObject, ownsHandle: true));
+
+            _factory = Own(D2D1.D2D1CreateFactory<ID2D1Factory1>(FactoryType.MultiThreaded, DebugLevel.None));
+            _context = Own(Own(_factory.CreateDevice(dxgi)).CreateDeviceContext(DeviceContextOptions.None));
+            using (var buffer = _swapChain.GetBuffer<IDXGISurface>(0))
+                _context.Target = Own(_context.CreateBitmapFromDxgiSurface(buffer, new BitmapProperties1(
+                    new PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied), 96, 96,
+                    BitmapOptions.Target | BitmapOptions.CannotDraw)));
+
+            PutOnWindow(hwnd, dxgi);
+        }
+        catch
+        {
+            // It's tried again every second until it works: nothing may be left behind.
+            Dispose();
+            throw;
+        }
+    }
+
+    private T Own<T>(T thing) where T : IDisposable
+    {
+        _owned.Push(thing);
+        return thing;
+    }
+
+    private static ID3D11Device CreateDevice()
+    {
         FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0, FeatureLevel.Level_10_1, FeatureLevel.Level_10_0];
         if (D3D11.D3D11CreateDevice((IDXGIAdapter?)null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, levels, out var device).Failure)
             D3D11.D3D11CreateDevice((IDXGIAdapter?)null, DriverType.Warp, DeviceCreationFlags.BgraSupport, levels, out device).CheckError();
-        _device = device!;
-        using var dxgi = _device.QueryInterface<IDXGIDevice>();
-        using var adapter = dxgi.GetParent<IDXGIAdapter>();
-        using var dxgiFactory = adapter.GetParent<IDXGIFactory2>();
-        Adapter = adapter.Description.Description;
+        return device!;
+    }
 
+    private IDXGISwapChain2 CreateSwapChain(ID3D11Device device, IDXGIAdapter adapter)
+    {
         var description = new SwapChainDescription1
         {
-            Width = (uint)bounds.Width,
-            Height = (uint)bounds.Height,
+            Width = (uint)_bounds.Width,
+            Height = (uint)_bounds.Height,
             Format = Format.B8G8R8A8_UNorm,
             SampleDescription = new SampleDescription(1, 0),
             BufferUsage = Usage.RenderTargetOutput,
@@ -65,27 +98,20 @@ internal sealed class LaserSurface : IDisposable
             AlphaMode = AlphaMode.Premultiplied,
             Flags = SwapChainFlags.FrameLatencyWaitableObject,
         };
-        using (var swapChain = dxgiFactory.CreateSwapChainForComposition(_device, description, null))
-            _swapChain = swapChain.QueryInterface<IDXGISwapChain2>();
-        // One frame in flight: the cursor is read as late as it can be.
-        _swapChain.MaximumFrameLatency = 1;
-        _frameReady = _swapChain.FrameLatencyWaitableObject;
+        using var factory = adapter.GetParent<IDXGIFactory2>();
+        using var swapChain = factory.CreateSwapChainForComposition(device, description, null);
+        return swapChain.QueryInterface<IDXGISwapChain2>();
+    }
 
-        _factory = D2D1.D2D1CreateFactory<ID2D1Factory1>(FactoryType.MultiThreaded, DebugLevel.None);
-        _d2dDevice = _factory.CreateDevice(dxgi);
-        _context = _d2dDevice.CreateDeviceContext(DeviceContextOptions.None);
-        using (var buffer = _swapChain.GetBuffer<IDXGISurface>(0))
-            _target = _context.CreateBitmapFromDxgiSurface(buffer, new BitmapProperties1(
-                new PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied), 96, 96,
-                BitmapOptions.Target | BitmapOptions.CannotDraw));
-        _context.Target = _target;
-
-        _composition = DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgi);
-        _composition.CreateTargetForHwnd(hwnd, true, out _compositionTarget).CheckError();
-        _visual = _composition.CreateVisual();
-        _visual.SetContent(_swapChain).CheckError();
-        _compositionTarget.SetRoot(_visual).CheckError();
-        _composition.Commit().CheckError();
+    private void PutOnWindow(nint hwnd, IDXGIDevice dxgi)
+    {
+        var composition = Own(DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgi));
+        composition.CreateTargetForHwnd(hwnd, true, out var target).CheckError();
+        Own(target);
+        var visual = Own(composition.CreateVisual());
+        visual.SetContent(_swapChain).CheckError();
+        target.SetRoot(visual).CheckError();
+        composition.Commit().CheckError();
     }
 
     /// <summary>Waits until the last frame has left the queue. Windows counts
@@ -209,15 +235,6 @@ internal sealed class LaserSurface : IDisposable
     public void Dispose()
     {
         ReleaseBrushes();
-        _visual.Dispose();
-        _compositionTarget.Dispose();
-        _composition.Dispose();
-        _context.Target = null;
-        _target.Dispose();
-        _context.Dispose();
-        _d2dDevice.Dispose();
-        _factory.Dispose();
-        _swapChain.Dispose();
-        _device.Dispose();
+        while (_owned.TryPop(out var thing)) thing.Dispose();
     }
 }

@@ -42,11 +42,12 @@ internal sealed class Overlay : IDisposable
 
     public IReadOnlyList<Screen> Screens => _screens;
 
+    /// <summary>Nothing is drawn before <see cref="Start"/>.</summary>
     /// <param name="gate">Held around every use of the engine and every change of the settings.</param>
     public Overlay(IReadOnlyList<MonitorInfo> monitors, LaserEngine engine, Settings settings, Lock gate)
     {
         (_engine, _settings, _gate) = (engine, settings, gate);
-        _screens = [.. monitors.Select(m => m.ToScreen())];
+        _screens = [.. monitors.Select(m => m.ToScreen(monitors))];
         try
         {
             foreach (var monitor in monitors) _windows.Add(new OverlayWindow(monitor, settings));
@@ -60,8 +61,13 @@ internal sealed class Overlay : IDisposable
         engine.Wake += Wake;
         settings.Changed += StyleChanged;
         _thread = new Thread(DrawLoop) { IsBackground = true, Name = "laser", Priority = ThreadPriority.AboveNormal };
-        if (_windows.Count > 0) _thread.Start();
         Log.Write($"overlay on {_windows.Count} screens, {string.Join(", ", _windows.Select(w => w.Surface.Adapter).Distinct())}");
+    }
+
+    /// <summary>Once someone listens to <see cref="Failed"/>, which can come right away.</summary>
+    public void Start()
+    {
+        if (_windows.Count > 0) _thread.Start();
     }
 
     public bool Owns(nint hwnd) => _windows.Any(w => w.Is(hwnd));
@@ -169,7 +175,7 @@ internal sealed class Overlay : IDisposable
         {
             if (cursor != lastCursor) _engine.CursorMoved();
             var frame = _engine.Update(now, cursor, _screens, _quiet);
-            var held = _engine.Button.Held;
+            var held = _engine.ButtonShows;
             var absorbs = _engine.AbsorbsMouse;
             var follows = _engine.FollowsMouse;
             return new Picture(frame, [.. _engine.Trail], now, cursor, absorbs,

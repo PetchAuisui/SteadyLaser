@@ -66,6 +66,54 @@ public class LaserEngineTests
         Assert.Equal((0.0, true), (rested.Opacity, rested.Idle));
     }
 
+    /// <summary>The overlay stops drawing at the first idle frame, so that can't
+    /// come while the laser still has to go away by itself.</summary>
+    [Fact]
+    public void MovingIsNotIdleUntilTheLaserIsGone()
+    {
+        _settings.Mode = LaserMode.Moving;
+        Run(0.3, () => _cursor = new(_cursor.X + 5, 500));
+        Frame frame;
+        do frame = Run(Step);
+        while (!frame.Idle);
+        Assert.Equal(0, frame.Opacity);
+    }
+
+    /// <summary>Turned off, the button shows nothing and leaves the mouse alone.
+    /// (Off, the dongle is told there's no app, so the remote types Ctrl+L.)</summary>
+    [Fact]
+    public void OffIsOffForTheButtonToo()
+    {
+        _settings.Mode = LaserMode.Off;
+        _engine.Button.Pressed(PressSource.Shortcut);
+        Assert.Equal((0.0, true), (Run(0.5).Opacity, _engine.Button.Held));
+        Assert.False(_engine.AbsorbsMouse);
+    }
+
+    /// <summary>Ctrl+Alt+L during a hold.</summary>
+    [Fact]
+    public void TurnedOffMidHoldItGoesAndGivesTheMouseBack()
+    {
+        _settings.Mode = LaserMode.Hold;
+        _engine.Button.Pressed(PressSource.Dongle);
+        Assert.Equal(1, Run(0.2).Opacity);
+        _settings.Mode = LaserMode.Off;
+        Assert.False(_engine.AbsorbsMouse);
+        Assert.Equal(0, Run(0.5).Opacity);
+    }
+
+    /// <summary>A tap latches the laser on, but not for later.</summary>
+    [Fact]
+    public void ATapWhileOffShowsNothingOnceItIsOn()
+    {
+        _settings.Mode = LaserMode.Off;
+        _engine.Button.Pressed(PressSource.Key);
+        _engine.Button.Released(PressSource.Key);
+        _settings.Mode = LaserMode.Hold;
+        Assert.Equal(0, Run(0.5).Opacity);
+        Assert.False(_engine.AbsorbsMouse);
+    }
+
     [Fact]
     public void HoldShowsOnlyWhileTheButtonDoes()
     {
@@ -144,6 +192,17 @@ public class LaserEngineTests
         Assert.Equal(2, wakes);
         _engine.Button.Pressed(PressSource.Dongle);
         Assert.Equal(3, wakes);
+    }
+
+    /// <summary>Woken right after a frame, too soon for a new one: that old
+    /// frame mustn't send the overlay back to sleep.</summary>
+    [Fact]
+    public void AWakeRightAfterAnIdleFrameIsNotLost()
+    {
+        _settings.Mode = LaserMode.Hold;
+        Assert.True(Run(0.5).Idle);
+        _engine.Button.Pressed(PressSource.Dongle);
+        Assert.False(_engine.Update(_now + 0.001, _cursor, _screens).Idle);
     }
 
     [Fact]

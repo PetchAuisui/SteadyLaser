@@ -26,5 +26,7 @@ internal sealed record MonitorInfo(Rect2 Bounds, Rect2 WorkArea, double Scale)
         : WorkArea.MinX > Bounds.MinX ? ScreenEdge.Left
         : WorkArea.MaxX < Bounds.MaxX ? ScreenEdge.Right : ScreenEdge.Bottom;
 
-    public Screen ToScreen() => new(Bounds, PointerArea.Of(Bounds, WorkArea, Taskbar, Scale), Scale);
+    /// <param name="all">Every monitor, this one too.</param>
+    public Screen ToScreen(IReadOnlyList<MonitorInfo> all) =>
+        new(Bounds, PointerArea.Of(Bounds, WorkArea, Taskbar, all.Select(m => m.Bounds), Scale), Scale);
 }

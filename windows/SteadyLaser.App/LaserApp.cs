@@ -56,7 +56,10 @@ internal sealed class LaserApp : IDisposable
         settings.SaveFailed += e => Log.Error("the settings couldn't be saved", e);
         // Pressing the laser button twice switches Laser / Spotlight.
         _engine.Button.DoublePress += () =>
-            settings.Kind = settings.Kind == PointerKind.Laser ? PointerKind.Spotlight : PointerKind.Laser;
+        {
+            if (settings.Mode != LaserMode.Off)
+                settings.Kind = settings.Kind == PointerKind.Laser ? PointerKind.Spotlight : PointerKind.Laser;
+        };
         _overlay.Clicked += ClickedOnOverlay;
 
         _device.Attached += Attached;
@@ -139,8 +142,8 @@ internal sealed class LaserApp : IDisposable
 
     private void LookForDevices()
     {
-        _input.ForgetDevices();
-        _button.ForgetModifiers();
+        var gone = _input.ForgetDevices();
+        Locked(() => _button.DevicesChanged(gone));
         _device.Rescan();
     }
 
@@ -195,7 +198,7 @@ internal sealed class LaserApp : IDisposable
         BindButton();
     }
 
-    /// <summary>Null goes back to the Norwii Pointer key.</summary>
+    /// <summary>The one just chosen by pressing it; null is the Norwii Pointer key.</summary>
     public void SetButton(LaserButton? button)
     {
         Edit(s =>
@@ -204,7 +207,7 @@ internal sealed class LaserApp : IDisposable
             // In "off" and "always" the button would do nothing.
             if (s.Mode is LaserMode.Off or LaserMode.Always) s.Mode = LaserMode.Hold;
         });
-        BindButton();
+        BindButton(chosen: true);
     }
 
     public void ClearButton()
@@ -213,7 +216,8 @@ internal sealed class LaserApp : IDisposable
         BindButton();
     }
 
-    private void BindButton()
+    /// <param name="chosen">Someone chose it by pressing it, just now.</param>
+    private void BindButton(bool chosen = false)
     {
         ResetButton();
         var button = Settings.LaserButton;
@@ -222,7 +226,8 @@ internal sealed class LaserApp : IDisposable
             Edit(s => s.LaserButton = null);
             button = null;
         }
-        _button.Bind(button);
+        if (chosen) _button.BindChosen(button);
+        else _button.Bind(button);
         _input.WatchesMouse = button is LaserButton.Mouse;
     }
 

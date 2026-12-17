@@ -20,13 +20,18 @@ internal sealed class DongleDevice(Action<Action> post) : IDisposable
         public SafeFileHandle Read { get; } = read;
         public SafeFileHandle Write { get; } = write;
         public BlockingCollection<byte[]> Outbox { get; } = [];
-        public Thread? Writer;
+        public required Thread Reader { get; init; }
+        public required Thread Writer { get; init; }
         public volatile bool Closing;
     }
 
+    /// <summary>How long until a dongle that's there but doesn't work is tried again.</summary>
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(2);
+
     private readonly Lock _scanning = new();
     private Connection? _open;
-    private int _scansWaiting;
+    private string? _lastError;
+    private int _scansWaiting, _retryWaiting;
     private volatile bool _disposed;
 
     /// <summary>The dongle is there and open. With its name.</summary>
@@ -60,6 +65,17 @@ internal sealed class DongleDevice(Action<Action> post) : IDisposable
         });
     }
 
+    /// <summary>For when no device has to come or go for the dongle to work again.</summary>
+    private void RescanLater()
+    {
+        if (Interlocked.Exchange(ref _retryWaiting, 1) == 1) return;
+        Task.Delay(RetryAfter).ContinueWith(_ =>
+        {
+            Volatile.Write(ref _retryWaiting, 0);
+            Rescan();
+        });
+    }
+
     private void Scan()
     {
         if (_disposed) return;
@@ -79,6 +95,7 @@ internal sealed class DongleDevice(Action<Action> post) : IDisposable
             post(() => Attached?.Invoke(c.Name));
             return;
         }
+        if (found.Count > 0) RescanLater();   // another app may have it for itself
     }
 
     private Connection? Open(HidCollection c)
@@ -87,18 +104,24 @@ internal sealed class DongleDevice(Action<Action> post) : IDisposable
         var error = read.IsInvalid ? LastError() : null;
         var write = HidCollection.Open(c.Path, Native.GENERIC_WRITE);
         error ??= write.IsInvalid ? LastError() : null;
+        var isNews = error != _lastError;
+        _lastError = error;
         if (error is not null)
         {
-            Log.Write($"the dongle couldn't be opened: {error}");
+            if (isNews) Log.Write($"the dongle couldn't be opened: {error}");
             read.Dispose();
             write.Dispose();
             return null;
         }
         Log.Write($"dongle {c.Vendor:X4}:{c.Product:X4} \"{c.Name}\" open");
-        var connection = new Connection(c, read, write);
-        connection.Writer = new Thread(() => WriteLoop(connection)) { IsBackground = true, Name = "dongle out" };
+        Connection connection = null!;
+        connection = new Connection(c, read, write)
+        {
+            Reader = new Thread(() => ReadLoop(connection)) { IsBackground = true, Name = "dongle in" },
+            Writer = new Thread(() => WriteLoop(connection)) { IsBackground = true, Name = "dongle out" },
+        };
+        connection.Reader.Start();
         connection.Writer.Start();
-        new Thread(() => ReadLoop(connection)) { IsBackground = true, Name = "dongle in" }.Start();
         return connection;
     }
 
@@ -114,7 +137,9 @@ internal sealed class DongleDevice(Action<Action> post) : IDisposable
                 if (c.Closing) return;
                 Log.Write($"the dongle went away: {LastError()}");
                 c.Closing = true;
-                Rescan();
+                // Not at once: still listed, it would open and fail again and again.
+                // If it was unplugged, Windows says so sooner.
+                RescanLater();
                 return;
             }
             if (n == 0) continue;
@@ -139,6 +164,7 @@ internal sealed class DongleDevice(Action<Action> post) : IDisposable
             report.CopyTo(padded, 0);
             if (Native.WriteFile(c.Write, padded, padded.Length, out _, 0)) continue;
             var error = LastError();
+            if (c.Closing) return;
             if (!Native.HidD_SetOutputReport(c.Write, padded, padded.Length))
                 Log.Write($"the dongle didn't take {DongleProtocol.Hex(padded)}: {error}");
         }
@@ -147,11 +173,21 @@ internal sealed class DongleDevice(Action<Action> post) : IDisposable
     private static void Close(Connection c)
     {
         c.Outbox.CompleteAdding();
-        c.Writer?.Join(700);   // what it was told last still goes out
+        c.Writer.Join(700);   // what it was told last still goes out
         c.Closing = true;
-        Native.CancelIoEx(c.Read, 0);   // lets the reading thread go
-        c.Read.Dispose();
-        c.Write.Dispose();
+        for (var tries = 0; tries < 50; tries++)
+        {
+            // More than once: a read that starts right after it isn't cancelled.
+            Native.CancelIoEx(c.Read, 0);
+            Native.CancelIoEx(c.Write, 0);
+            if (!c.Reader.Join(10) || !c.Writer.Join(10)) continue;
+            c.Read.Dispose();
+            c.Write.Dispose();
+            c.Outbox.Dispose();
+            return;
+        }
+        // Its next call would fail on a closed handle, so they stay open until the app quits.
+        Log.Write("the dongle doesn't let go");
     }
 
     public void Dispose()

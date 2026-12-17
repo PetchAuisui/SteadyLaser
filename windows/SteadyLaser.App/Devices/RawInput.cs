@@ -12,7 +12,7 @@ namespace SteadyLaser.App;
 internal sealed class RawInput(nint hwnd) : IDisposable
 {
     private const ushort MouseUsage = 2, KeyboardUsage = 6;
-    private readonly Dictionary<nint, InputDevice> _devices = [];
+    private readonly Dictionary<nint, (string? Path, InputDevice Device)> _devices = [];
     private bool _mouse;
 
     /// <summary>Device, set 1 scan code (with 0xE000 added for an extended key), down.</summary>
@@ -85,22 +85,33 @@ internal sealed class RawInput(nint hwnd) : IDisposable
 
     private InputDevice Device(nint handle)
     {
-        if (_devices.TryGetValue(handle, out var known)) return known;
-        var device = new InputDevice(0, 0, "");
-        uint length = 0;
-        Native.GetRawInputDeviceInfoW(handle, Native.RIDI_DEVICENAME, null, ref length);
-        if (length > 0)
-        {
-            var path = new char[length];
-            if (Native.GetRawInputDeviceInfoW(handle, Native.RIDI_DEVICENAME, path, ref length) != uint.MaxValue
-                && HidCollection.Read(new string(path).TrimEnd('\0')) is { } c)
-                device = new InputDevice(c.Vendor, c.Product, c.Name);
-        }
-        return _devices[handle] = device;
+        if (_devices.TryGetValue(handle, out var known)) return known.Device;
+        var path = PathOf(handle);
+        var device = path is not null && HidCollection.Read(path) is { } c
+            ? new InputDevice(c.Vendor, c.Product, c.Name) : new InputDevice(0, 0, "");
+        _devices[handle] = (path, device);
+        return device;
     }
 
-    /// <summary>A device came or went: its handle may be another one's now.</summary>
-    public void ForgetDevices() => _devices.Clear();
+    /// <summary>Null for one that's gone.</summary>
+    private static string? PathOf(nint handle)
+    {
+        uint length = 0;
+        Native.GetRawInputDeviceInfoW(handle, Native.RIDI_DEVICENAME, null, ref length);
+        if (length == 0) return null;
+        var path = new char[length];
+        return Native.GetRawInputDeviceInfoW(handle, Native.RIDI_DEVICENAME, path, ref length) == uint.MaxValue
+            ? null : new string(path).TrimEnd('\0');
+    }
+
+    /// <summary>Devices came or went, and a handle may be another one's now.
+    /// Returns those that went.</summary>
+    public IReadOnlyCollection<InputDevice> ForgetDevices()
+    {
+        var gone = _devices.Where(d => PathOf(d.Key) != d.Value.Path).Select(d => d.Value.Device).ToList();
+        _devices.Clear();
+        return gone;
+    }
 
     /// <summary>The key's name on the keyboard layout in use.</summary>
     public static string NameOf(int scanCode)

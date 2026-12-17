@@ -23,12 +23,13 @@ public sealed class LaserEngine
     private double _lastUpdate;
     private double _scale = 1;
     private bool _mapsLaser;
-    private bool _idle;
+    private bool _idle, _off;
     private Frame _frame;
 
     public LaserEngine(Settings settings, Func<double> clock)
     {
         _settings = settings;
+        _off = settings.Mode == LaserMode.Off;
         Button = new LaserButtonState(clock);
         Button.HeldChanged += () =>
         {
@@ -38,7 +39,10 @@ public sealed class LaserEngine
         };
         settings.Changed += () =>
         {
-            if (settings.Mode != LaserMode.Off || Opacity > 0) WakeUp();
+            // A press belongs to the time it came in: one from before, or from
+            // while the laser was off, doesn't show it when it's back on.
+            if (_off != (_off = settings.Mode == LaserMode.Off)) Button.Reset();
+            if (!_off || Opacity > 0) WakeUp();
         };
     }
 
@@ -64,10 +68,13 @@ public sealed class LaserEngine
         }
     }
 
+    /// <summary>The laser button shows the laser now. Turned off, it doesn't.</summary>
+    public bool ButtonShows => Button.Held && _settings.Mode != LaserMode.Off;
+
     /// <summary>While the laser button shows the laser, the overlay takes the
     /// mouse, so whatever is underneath doesn't see the hidden cursor: no
     /// hover, tooltips or clicks.</summary>
-    public bool AbsorbsMouse => Button.Held && _settings.DetachCursor;
+    public bool AbsorbsMouse => ButtonShows && _settings.DetachCursor;
 
     /// <summary>The laser replaces the cursor wherever it goes, with no button held.</summary>
     public bool FollowsMouse => Mode is LaserMode.Moving or LaserMode.Always;
@@ -78,7 +85,7 @@ public sealed class LaserEngine
     public void CursorMoved()
     {
         // Movement alone doesn't show anything in these modes.
-        if (Mode is LaserMode.Off or LaserMode.Hold && Opacity <= 0 && !Button.Held) return;
+        if (Mode is LaserMode.Off or LaserMode.Hold && Opacity <= 0 && !ButtonShows) return;
         if (_idle) WakeUp();
     }
 
@@ -87,8 +94,8 @@ public sealed class LaserEngine
     /// stays hidden unless the laser button shows it.</param>
     public Frame Update(double now, Point2 cursor, IReadOnlyList<Screen> screens, bool inQuietArea = false)
     {
-        // Already updated in this frame, for another screen's overlay.
-        if (now - _lastUpdate < 0.002) return _frame;
+        // Too soon for another. Woken since, though, it isn't idle any more.
+        if (now - _lastUpdate < 0.002) return _frame with { Idle = _idle };
         var dt = Math.Min(now - _lastUpdate, 0.1);
         _lastUpdate = now;
 
@@ -120,7 +127,7 @@ public sealed class LaserEngine
         }
         _lastRaw = raw;
 
-        var shown = Button.Held || !inQuietArea && Mode switch
+        var shown = ButtonShows || !inQuietArea && Mode switch
         {
             LaserMode.Always => true,
             LaserMode.Moving => now - _lastMoveTime < Settings.IdleDelay,
@@ -154,8 +161,10 @@ public sealed class LaserEngine
             else if (fresh > 1) _trail.RemoveRange(0, fresh - 1);
         }
 
-        // Hidden for good, or shown and caught up with a still cursor.
-        var settled = Opacity == target && _trail.Count == 0 && position.DistanceTo(raw) < 0.05 * _scale;
+        // Hidden for good, or shown and caught up with a still cursor. Not
+        // when it still has to go away by itself: nothing else would wake it.
+        var goesAway = shown && !ButtonShows && Mode == LaserMode.Moving;
+        var settled = !goesAway && Opacity == target && _trail.Count == 0 && position.DistanceTo(raw) < 0.05 * _scale;
         _idle = Opacity == 0 && target == 0 || settled;
 
         _frame = new Frame(position, Opacity, _settings.HideCursor && Opacity > 0, back, _idle);
