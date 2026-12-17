@@ -1,0 +1,139 @@
+<Window x:Class="SteadyLaser.App.SettingsWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SteadyLaser.App"
+        Title="ตั้งค่า Steady Laser" Width="1000" Height="760" MinWidth="820" MinHeight="480"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Leelawadee UI" UseLayoutRounding="True">
+    <Grid Margin="24,0,8,0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition />
+            <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+
+        <!-- How the pointer looks, with the preview right above what changes it. -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel Margin="0,0,16,24">
+                <TextBlock Style="{StaticResource SectionTitle}" Text="ตัวชี้" />
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <local:LaserPreview x:Name="Preview" Margin="0,12,0,0" AutomationProperties.Name="ตัวอย่างตัวชี้บนสไลด์" />
+                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                                   Text="เลื่อนเมาส์บนภาพเพื่อลองชี้ ภาพย่อจากขนาดจอหลัก ตัวชี้จึงเล็กลงในสัดส่วนเดียวกัน" />
+                        <local:SettingRow x:Name="PointerRow" Title="แสดงเป็น" IsWide="True">
+                            <ListBox x:Name="PointerList" Style="{StaticResource Segments}" AutomationProperties.Name="แสดงเป็น" />
+                        </local:SettingRow>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel x:Name="LaserSection">
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="เลเซอร์" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <local:SettingRow Title="รูปแบบ">
+                                <ListBox x:Name="StyleList" Style="{StaticResource Segments}" MinWidth="250" AutomationProperties.Name="รูปแบบเลเซอร์" />
+                            </local:SettingRow>
+                            <local:SettingRow Title="สี">
+                                <ListBox x:Name="ColorList" Style="{StaticResource Swatches}" AutomationProperties.Name="สีเลเซอร์" />
+                            </local:SettingRow>
+                            <local:SettingRow Title="ขนาด">
+                                <ListBox x:Name="SizeList" Style="{StaticResource Segments}" MinWidth="250" AutomationProperties.Name="ขนาดเลเซอร์" />
+                            </local:SettingRow>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel x:Name="SpotlightSection">
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="สปอตไลต์" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <local:SettingRow x:Name="SpotlightSizeRow" Title="ขนาด">
+                                <Slider x:Name="SpotlightSizeSlider" Width="200" AutomationProperties.Name="ขนาดสปอตไลต์" />
+                            </local:SettingRow>
+                            <local:SettingRow x:Name="SpotlightShadeRow" Title="ความทึบรอบวงกลม">
+                                <Slider x:Name="SpotlightShadeSlider" Width="200" AutomationProperties.Name="ความทึบรอบวงกลม" />
+                            </local:SettingRow>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel x:Name="PhysicalSection">
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="เลเซอร์จริงของรีโมต" />
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel Margin="0,12">
+                            <TextBlock TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       Text="กดค้าง Pointer แล้วรีโมตยิงเลเซอร์จริงของมันเอง แอปไม่วาดอะไรบนจอ เห็นชัดบนจอโปรเจกเตอร์ แต่อาจมองไม่เห็นบนทีวีหรือจอ LED" />
+                            <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                                       Text="ถ้ารีโมตหลับอยู่ตอนเลือก ครั้งแรกที่กดอาจเป็นเลเซอร์ของแอป แล้วครั้งต่อไปเป็นเลเซอร์จริง ดับเบิลคลิก Pointer เพื่อกลับไปใช้เลเซอร์ของแอป" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- How and when it shows. -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel Margin="0,0,16,24">
+                <Border x:Name="PresenterWarning" Style="{StaticResource Card}" Margin="0,18,0,0"
+                        Background="{DynamicResource SystemFillColorCautionBackgroundBrush}">
+                    <TextBlock Margin="0,10" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               Text="แอป Norwii Presenter เปิดอยู่ ปิดก่อนใช้ เพราะแอปนั้นย้ายเคอร์เซอร์เองและจะแย่งรีโมตกัน" />
+                </Border>
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="การแสดงผล" />
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <local:SettingRow x:Name="ModeRow" Title="โหมด">
+                            <ComboBox x:Name="ModeList" MinWidth="230" DisplayMemberPath="Title" AutomationProperties.Name="โหมด" />
+                        </local:SettingRow>
+                        <local:SettingRow Title="ความนิ่ง" Description="ยิ่งสูง มือสั่นยิ่งไม่เห็น แต่จุดตามมือช้าลงเล็กน้อย">
+                            <ListBox x:Name="StabilityList" Style="{StaticResource Segments}" MinWidth="180" AutomationProperties.Name="ความนิ่ง" />
+                        </local:SettingRow>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="รีโมต" />
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <local:SettingRow x:Name="ButtonRow" Title="ปุ่มเลเซอร์">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="PointerButton" Content="ใช้ Pointer" Margin="0,0,8,0" Click="UsePointer"
+                                        ToolTip="กลับไปใช้ปุ่ม Pointer ของรีโมต Norwii" />
+                                <Button Content="เปลี่ยน…" Click="LearnButton" />
+                            </StackPanel>
+                        </local:SettingRow>
+                        <local:SettingRow x:Name="DongleRow" Title="รับปุ่ม Pointer ผ่าน dongle ของ Norwii">
+                            <CheckBox x:Name="DongleSwitch" Style="{StaticResource Switch}" AutomationProperties.Name="รับปุ่ม Pointer ผ่าน dongle ของ Norwii" />
+                        </local:SettingRow>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="เคอร์เซอร์" />
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <local:SettingRow Title="ซ่อนเคอร์เซอร์ตอนเลเซอร์แสดง">
+                            <CheckBox x:Name="HideCursorSwitch" Style="{StaticResource Switch}" AutomationProperties.Name="ซ่อนเคอร์เซอร์ตอนเลเซอร์แสดง" />
+                        </local:SettingRow>
+                        <local:SettingRow Title="ตอนกดปุ่มเลเซอร์ เมาส์ไม่ชี้หรือคลิกอะไร"
+                                          Description="ปุ่ม ลิงก์ และ taskbar ข้างใต้จะไม่เห็นเมาส์จนกว่าจะปล่อยปุ่ม">
+                            <CheckBox x:Name="DetachSwitch" Style="{StaticResource Switch}" AutomationProperties.Name="ตอนกดปุ่มเลเซอร์ เมาส์ไม่ชี้หรือคลิกอะไร" />
+                        </local:SettingRow>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="แอป" />
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <local:SettingRow Title="เปิดอัตโนมัติตอนเข้าเครื่อง">
+                            <CheckBox x:Name="LoginSwitch" Style="{StaticResource Switch}" AutomationProperties.Name="เปิดอัตโนมัติตอนเข้าเครื่อง" />
+                        </local:SettingRow>
+                        <local:SettingRow Title="ออกจากแอป"
+                                          Description="ปิดแค่หน้าต่างนี้ แอปยังทำงานต่อ ไอคอนอยู่ข้างนาฬิกา (ถ้าไม่เห็น กด ^) คลิกขวาที่ไอคอนเพื่อเปิดเมนู">
+                            <Button Content="ออก" Click="Quit" />
+                        </local:SettingRow>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>
