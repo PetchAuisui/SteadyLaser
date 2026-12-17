@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="SteadyLaser.App/SteadyLaser.App.csproj" />
   <Project Path="SteadyLaser.Core.Tests/SteadyLaser.Core.Tests.csproj" />
   <Project Path="SteadyLaser.Core/SteadyLaser.Core.csproj" />
   <Project Path="SteadyLaser.Probe/SteadyLaser.Probe.csproj" />
