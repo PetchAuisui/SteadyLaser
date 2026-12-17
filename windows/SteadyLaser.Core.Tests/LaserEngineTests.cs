@@ -37,6 +37,16 @@ public class LaserEngineTests
         Assert.Empty(_engine.Trail);
     }
 
+    [Theory]
+    [InlineData(LaserMode.Off, false), InlineData(LaserMode.Hold, false), InlineData(LaserMode.Moving, true), InlineData(LaserMode.Always, true)]
+    public void FollowsTheMouseUnlessTheRemoteFiresItsOwnLaser(LaserMode mode, bool follows)
+    {
+        _settings.Mode = mode;
+        Assert.Equal(follows, _engine.FollowsMouse);
+        _engine.PhysicalLaser = true;
+        Assert.False(_engine.FollowsMouse);
+    }
+
     [Fact]
     public void OffShowsNothing()
     {

@@ -42,8 +42,7 @@ public abstract record LaserButton(InputDevice? Device)
         return !(device.VendorId == 0 && button is Key k && IsModifier(k.ScanCode));
     }
 
-    public static bool IsModifier(int scanCode) => scanCode
-        is 0x1D or 0xE01D or 0x38 or 0xE038 or 0x2A or 0x36 or 0xE05B or 0xE05C;
+    public static bool IsModifier(int scanCode) => HeldModifiers.Of(scanCode) != KeyModifiers.None;
 
     public string Title
     {

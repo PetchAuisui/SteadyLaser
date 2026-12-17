@@ -69,6 +69,9 @@ public sealed class LaserEngine
     /// hover, tooltips or clicks.</summary>
     public bool AbsorbsMouse => Button.Held && _settings.DetachCursor;
 
+    /// <summary>The laser replaces the cursor wherever it goes, with no button held.</summary>
+    public bool FollowsMouse => Mode is LaserMode.Moving or LaserMode.Always;
+
     private LaserMode Mode => PhysicalLaser && _settings.Mode != LaserMode.Off ? LaserMode.Hold : _settings.Mode;
 
     /// <summary>The cursor moved (a mouse event, or the app moved it itself).</summary>
