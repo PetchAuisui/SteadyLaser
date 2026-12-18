@@ -1,14 +1,30 @@
 # Steady Laser
 
-เลเซอร์พอยเตอร์บนจอแบบ overlay สำหรับ macOS 14+ ใช้แทน software pointer ของ Norwii Presenter
+เลเซอร์พอยเตอร์บนจอแบบ overlay สำหรับ macOS 14+ และ Windows 10 / 11 ใช้แทน software pointer ของ Norwii Presenter
 ถ้าเสียบ dongle ของ Norwii ไว้ แอปจะคุยกับ dongle แบบเดียวกับแอป Norwii: ปุ่ม Pointer ส่งการกด การปล่อย และการขยับของรีโมตมาที่แอปตรงๆ แอปขยับเคอร์เซอร์เองแล้ววาดเลเซอร์ทับ ([คุยกับ dongle](#คุยกับ-dongle))
 ถ้าไม่มี dongle (ต่อ Bluetooth ตรง) รีโมตทำหน้าที่เป็นเมาส์ตามปกติ และแอปดูปุ่ม Pointer จาก ⌃L / ⌃A ที่รีโมตส่งมา
 
-เวอร์ชันปัจจุบัน: **1.2** ([Releases](https://github.com/PetchAuisui/SteadyLaser/releases))
+เวอร์ชันปัจจุบัน: **1.3** ([Releases](https://github.com/PetchAuisui/SteadyLaser/releases))
+
+หน้านี้อธิบายแอป Mac ส่วนวิธีใช้และโค้ดของแอป Windows อยู่ใน [windows/README.md](windows/README.md)
 
 ## ติดตั้ง
 
-**จาก Release:** ดาวน์โหลด `SteadyLaser-1.2.zip` จากหน้า [Releases](https://github.com/PetchAuisui/SteadyLaser/releases) แตกไฟล์แล้วลาก `Steady Laser.app` ไปไว้ใน Applications แอป sign แบบ ad-hoc ไม่ได้ผ่าน notarization ของ Apple ครั้งแรกให้คลิกขวาที่แอป → **Open** (หรือ System Settings → Privacy & Security → **Open Anyway**) หรือลบป้ายกักกันในเทอร์มินัล:
+ดาวน์โหลดไฟล์ให้ตรงกับเครื่องจากหน้า [Releases](https://github.com/PetchAuisui/SteadyLaser/releases):
+
+| เครื่อง | ไฟล์ |
+|---|---|
+| Mac (Apple silicon และ Intel) | `SteadyLaser-1.3-macOS.zip` |
+| Windows ทั่วไป (Intel / AMD) | `SteadyLaser-1.3-Windows-x64.zip` |
+| Windows ที่ใช้ชิป ARM (เช่น Snapdragon) | `SteadyLaser-1.3-Windows-ARM64.zip` |
+
+### Windows
+
+แตก zip แล้วย้าย `SteadyLaser.exe` ไปไว้ในโฟลเดอร์ที่จะเก็บถาวร แล้วเปิดได้เลย ไม่ต้องลงอะไรเพิ่ม แอปไม่ได้ sign ครั้งแรก Windows อาจเตือน ให้กด **More info → Run anyway** วิธีใช้อยู่ใน [windows/README.md](windows/README.md)
+
+### Mac
+
+**จาก Release:** แตก `SteadyLaser-1.3-macOS.zip` แล้วลาก `Steady Laser.app` ไปไว้ใน Applications แอป sign แบบ ad-hoc ไม่ได้ผ่าน notarization ของ Apple ครั้งแรกให้คลิกขวาที่แอป → **Open** (หรือ System Settings → Privacy & Security → **Open Anyway**) หรือลบป้ายกักกันในเทอร์มินัล:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Steady Laser.app"
@@ -134,11 +150,12 @@ defaults write local.steadylaser debugLog -bool true
   - หน้าตั้งค่า: เลเซอร์ไม่ขึ้นบนหน้าต่างนี้ยกเว้นตอนกดปุ่ม และ `--snapshot-settings` ไม่แตะค่าที่ผู้ใช้ตั้งไว้
   - ขนาดและความทึบของสปอตไลต์ (ไล่ตามลำดับในเมนู และค่าเดิมของผู้ใช้ยังอยู่)
   - เลเซอร์จริงของรีโมต: ลำดับการวนด้วยดับเบิลคลิก, ต้องมี dongle ถึงจะเลือกได้, และการเลือกเลเซอร์ / สปอตไลต์ที่ปิดเลเซอร์จริงในการเปลี่ยนครั้งเดียว
-- GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) รันทุก pull request, ทุกครั้งที่ push เข้า `main` และทุกวันจันทร์ เผื่อ runner หรือ Xcode รุ่นใหม่ทำให้ build พัง มี 3 งาน:
+- GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) รันทุก pull request, ทุกครั้งที่ push เข้า `main` และทุกวันจันทร์ เผื่อ runner หรือ Xcode รุ่นใหม่ทำให้ build พัง มี 4 งาน:
   - **Build and test** รันบน 4 เครื่อง: macOS 15 ทั้ง Apple silicon และ Intel (Xcode 16), macOS 26 และ Xcode 27 แต่ละเครื่องตรวจ syntax ของ `build.sh` และ `Info.plist`, build แบบ debug และ release โดยถือ warning เป็น error, รัน unit test และ `--selftest`, สร้าง `.app` แล้วตรวจ bundle (Info.plist, ลายเซ็น, ไอคอน และ macOS ขั้นต่ำของ binary ต้องตรงกับ `LSMinimumSystemVersion`), เปิดแอปจริง 10 วินาทีเพื่อดูว่าไม่ crash และเรนเดอร์ snapshot บน Xcode 27 ตรวจกฎ concurrency ของ Swift 6 แบบครบด้วย
+  - **Windows** รันบน Windows ทั้ง x64 และ ARM64: build โดยถือ warning เป็น error, รัน unit test, สร้าง `SteadyLaser.exe` แล้วเปิดจริง 10 วินาที ตรวจ log ว่าไม่มีข้อผิดพลาด ถ่ายภาพหน้าจอ และสั่งปิด เวอร์ชันต้องตรงกับ `Info.plist` ของแอป Mac
   - **Sanitizers and coverage** รัน unit test ใต้ address, thread และ undefined behaviour sanitizer แล้ววัด coverage เป็นตารางรายไฟล์ในหน้าสรุปของ run
   - **Lint** ตรวจ workflow ด้วย actionlint ซึ่งตรวจสคริปต์ใน workflow ด้วย shellcheck
-- ไฟล์ `SteadyLaser.zip` (แอปที่ sign แบบ ad-hoc จาก macOS 26), snapshot ของแต่ละเครื่อง และรายงาน coverage ดาวน์โหลดได้จากหน้า run ของ Actions เก็บไว้ 14 วัน
+- ไฟล์ `SteadyLaser.zip` (แอปที่ sign แบบ ad-hoc จาก macOS 26), `SteadyLaser.exe` ของ Windows ทั้งสองแบบ, snapshot ของแต่ละเครื่อง และรายงาน coverage ดาวน์โหลดได้จากหน้า run ของ Actions เก็บไว้ 14 วัน
 
 ## โครงสร้างโค้ด
 
@@ -162,6 +179,12 @@ defaults write local.steadylaser debugLog -bool true
 - `OneEuroFilter.swift`, `Settings.swift`
 
 ## ประวัติเวอร์ชัน
+
+### 1.3
+
+- มีแอปสำหรับ Windows 10 / 11 (x64 และ ARM64) ทำได้เท่าแอป Mac: เลเซอร์ สปอตไลต์ เลเซอร์จริงของรีโมตผ่าน dongle และหน้าตั้งค่า
+- แยกไฟล์ดาวน์โหลดของ Mac และ Windows
+- แอป Mac ทำงานเหมือน 1.2 ทุกอย่าง เปลี่ยนแค่เลขเวอร์ชัน
 
 ### 1.2
 

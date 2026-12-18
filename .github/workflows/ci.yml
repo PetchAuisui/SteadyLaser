@@ -167,6 +167,97 @@ jobs:
           path: SteadyLaser.zip
           retention-days: 14
 
+  windows:
+    name: Windows (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x64
+            runner: windows-latest
+            rid: win-x64
+          - name: ARM64
+            runner: windows-11-arm
+            rid: win-arm64
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: windows/global.json
+
+      # Warnings are errors: Directory.Build.props.
+      - name: Build
+        run: dotnet build SteadyLaser.slnx -c Release
+
+      - name: Unit tests
+        run: dotnet test --project SteadyLaser.Core.Tests -c Release --no-build
+
+      # The app download comes from here.
+      - name: Publish the app
+        run: dotnet publish SteadyLaser.App -c Release -r ${{ matrix.rid }} -o artifacts/SteadyLaser
+
+      - name: Check the version
+        run: |
+          $mac = (Select-String -Path ../Resources/Info.plist -Pattern 'CFBundleShortVersionString' -Context 0,1).Context.PostContext[0] -replace '<[^>]+>|\s', ''
+          $windows = (Get-Item artifacts/SteadyLaser/SteadyLaser.exe).VersionInfo.FileVersion
+          "Mac $mac, Windows $windows"
+          if (-not $windows.StartsWith("$mac.")) {
+            "::error file=windows/SteadyLaser.App/SteadyLaser.App.csproj::The Windows app is $windows but Info.plist says $mac."
+            exit 1
+          }
+
+      - name: Launch the app
+        run: |
+          $exe = Resolve-Path artifacts/SteadyLaser/SteadyLaser.exe
+          $log = "$env:LOCALAPPDATA/SteadyLaser/log.txt"
+          $app = Start-Process $exe -PassThru
+          $null = $app.Handle   # or its exit code is lost
+          Start-Sleep 10
+          $running = -not $app.HasExited
+
+          New-Item -ItemType Directory -Force snapshots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $image = [System.Drawing.Bitmap]::new($screen.Width, $screen.Height)
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $image.Save("$PWD/snapshots/desktop.png")
+
+          "Its log:"
+          if (Test-Path $log) { Get-Content $log } else { "(nothing logged)" }
+          if (-not $running) { "::error::The app quit within 10 seconds (exit code $($app.ExitCode))"; exit 1 }
+          # Log.Error marks its lines with "!". After a crash the app is still
+          # there, showing a message, so running isn't enough.
+          if (-not (Test-Path $log) -or (Select-String -Path $log -Pattern '  ! ' -Quiet)) {
+            "::error::The app logged an error, or nothing at all"; exit 1
+          }
+
+          Start-Process $exe -ArgumentList '--quit' -Wait
+          if (-not $app.WaitForExit(10000)) { "::error::The app didn't quit when asked"; exit 1 }
+          "Quit when asked, exit code $($app.ExitCode)"
+          if ($app.ExitCode -ne 0) { exit 1 }
+
+      - name: Upload the screenshot
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapshots-${{ matrix.rid }}
+          path: windows/snapshots/
+          retention-days: 14
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: SteadyLaser-${{ matrix.rid }}
+          path: windows/artifacts/SteadyLaser/SteadyLaser.exe
+          retention-days: 14
+
   sanitizers-and-coverage:
     name: Sanitizers and coverage
     runs-on: macos-26
