@@ -1,6 +1,6 @@
 # Steady Laser สำหรับ Windows
 
-เลเซอร์บนจอสำหรับรีโมต Norwii ทำได้เท่าแอป Mac 1.2 ยังไม่ได้ปล่อยเป็น Release ต้อง build เอง แผนทั้งหมดอยู่ใน [docs/windows-plan.md](../docs/windows-plan.md)
+เลเซอร์บนจอสำหรับรีโมต Norwii ทำได้เท่าแอป Mac แผนทั้งหมดอยู่ใน [docs/windows-plan.md](../docs/windows-plan.md)
 
 | โฟลเดอร์ | คืออะไร |
 |---|---|
@@ -9,13 +9,16 @@
 | `SteadyLaser.Core.Tests` | test ของ Core รันบน Mac ได้ |
 | `SteadyLaser.Probe` | โปรแกรมทดสอบเฟส 0 build บน Mac ได้ แต่รันได้เฉพาะบน Windows |
 
+## ติดตั้ง
+
+ใช้ได้กับ Windows 11 และ Windows 10 22H2 ดาวน์โหลดจากหน้า [Releases](https://github.com/PetchAuisui/SteadyLaser/releases):
+
+- เครื่องทั่วไป (Intel / AMD): `SteadyLaser-1.3-Windows-x64.zip`
+- เครื่องที่ใช้ชิป ARM (เช่น Snapdragon): `SteadyLaser-1.3-Windows-ARM64.zip`
+
+แตก zip แล้วย้าย `SteadyLaser.exe` ไปไว้ในโฟลเดอร์ที่จะเก็บถาวรก่อนเปิด เพราะ "เปิดอัตโนมัติตอนเข้าเครื่อง" จำตำแหน่งไฟล์ไว้ ไม่ต้องลงอะไรเพิ่ม แอปไม่ได้ sign ครั้งแรก Windows อาจเตือน ให้กด **More info → Run anyway**
+
 ## ใช้แอป
-
-Build ในโฟลเดอร์ `windows/` (ต้องมี .NET SDK 10) ได้ `SteadyLaser.exe` ไฟล์เดียว เครื่องที่เอาไปใช้ไม่ต้องลงอะไรเพิ่ม
-
-```powershell
-dotnet publish SteadyLaser.App -c Release -r win-x64 -o artifacts/SteadyLaser
-```
 
 1. เสียบ dongle แล้วเปิด `SteadyLaser.exe` หน้าตั้งค่าจะขึ้นมา ปิดหน้าต่างได้ แอปยังอยู่ที่ไอคอนข้างนาฬิกา (ถ้าไม่เห็น กด ^)
 2. กดค้างปุ่ม Pointer บนรีโมต เลเซอร์ขึ้นและตามมือ ปล่อยแล้วหาย
@@ -67,6 +70,14 @@ dotnet publish SteadyLaser.App -c Release -r win-x64 -o artifacts/SteadyLaser
 ```bash
 dotnet test --project SteadyLaser.Core.Tests
 ```
+
+ตัวแอป ได้ `SteadyLaser.exe` ไฟล์เดียวที่ไม่ต้องลง .NET ในเครื่องที่เอาไปใช้ (ชิป ARM ใช้ `win-arm64`):
+
+```bash
+dotnet publish SteadyLaser.App -c Release -r win-x64 -o artifacts/SteadyLaser
+```
+
+โปรแกรมทดสอบ:
 
 ```bash
 dotnet publish SteadyLaser.Probe -c Release -r win-x64 -o artifacts/probe-win-x64
