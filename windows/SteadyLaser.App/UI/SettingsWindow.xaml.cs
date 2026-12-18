@@ -26,6 +26,10 @@ internal sealed partial class SettingsWindow : Window
     {
         (_app, _learnButton, _quit) = (app, learnButton, quit);
         InitializeComponent();
+        // A laptop at 150% has about 670 of height to give. Taller than that,
+        // the title bar would be above the screen, out of reach.
+        var screen = SystemParameters.WorkArea;
+        (Width, Height) = (Math.Min(Width, screen.Width), Math.Min(Height, screen.Height));
 
         Choices(PointerList, () => Options.PointerChoices(app.PhysicalLaserAvailable), v => new(v, v.ShortTitle()), () => app.Pointer, (s, v) => s.SetPointer(v));
         Choices(StyleList, Enum.GetValues<LaserStyle>, v => new(v, v.ShortTitle()), () => Settings.Style, (s, v) => s.Style = v);
